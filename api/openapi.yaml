@@ -3,8 +3,11 @@ openapi: 3.0.3
 info:
   title: KubeSpaces HTTP API
   version: v1
-  description: The public health endpoint and the authenticated /api/v1 self-service and administration
-    API.
+  description: |
+    The public health endpoint and the authenticated /api/v1 self-service and
+    administration API. JSON request bodies are limited to 1 MiB and must
+    contain exactly one JSON value, followed only by optional whitespace.
+    Structured request objects reject unknown properties.
 servers:
 - url: /
   description: The origin that serves the API.
@@ -76,6 +79,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/me:
@@ -83,7 +88,7 @@ paths:
       tags:
       - Identity
       operationId: getIdentity
-      summary: Read the caller’s OIDC identity
+      summary: Read the caller’s identity from the access token
       responses:
         '200':
           description: Successful response.
@@ -134,6 +139,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/organizations/by-name/{name}:
@@ -211,7 +218,7 @@ paths:
       tags:
       - Invitations
       operationId: acceptOrganizationInvitation
-      summary: Accept a organization invitation
+      summary: Accept an organization invitation
       responses:
         '200':
           description: Successful response.
@@ -241,7 +248,7 @@ paths:
       tags:
       - Invitations
       operationId: declineOrganizationInvitation
-      summary: Decline a organization invitation
+      summary: Decline an organization invitation
       responses:
         '200':
           description: Successful response.
@@ -269,7 +276,7 @@ paths:
       tags:
       - Organizations
       operationId: getOrganization
-      summary: Read a organization
+      summary: Read an organization
       responses:
         '200':
           description: Successful response.
@@ -289,7 +296,7 @@ paths:
       tags:
       - Organizations
       operationId: updateOrganization
-      summary: Update a organization
+      summary: Update an organization
       requestBody:
         required: true
         content:
@@ -311,13 +318,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
     delete:
       tags:
       - Organizations
       operationId: deleteOrganization
-      summary: Delete a organization
+      summary: Delete an organization
       responses:
         '204':
           description: Successful response with no body.
@@ -369,7 +378,7 @@ paths:
       tags:
       - Invitations
       operationId: listOrganizationInvitations
-      summary: List invitations for a organization
+      summary: List invitations for an organization
       responses:
         '200':
           description: Successful response.
@@ -391,7 +400,7 @@ paths:
       tags:
       - Invitations
       operationId: createOrganizationInvitation
-      summary: Invite someone to a organization
+      summary: Invite someone to an organization
       requestBody:
         required: true
         content:
@@ -413,6 +422,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/organizations/{id}/projects:
@@ -473,6 +484,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/organizations/{id}/stats:
@@ -537,7 +550,7 @@ paths:
       tags:
       - Organizations
       operationId: addOrganizationMember
-      summary: Add an existing user as a organization member
+      summary: Add an existing user as an organization member
       requestBody:
         required: true
         content:
@@ -559,6 +572,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/organizations/{id}/users/{user_id}:
@@ -579,7 +594,7 @@ paths:
       tags:
       - Organizations
       operationId: removeOrganizationMember
-      summary: Remove a organization member
+      summary: Remove an organization member
       responses:
         '204':
           description: Successful response with no body.
@@ -609,7 +624,7 @@ paths:
       tags:
       - Organizations
       operationId: updateOrganizationMemberRole
-      summary: Update a organization member role
+      summary: Update an organization member role
       requestBody:
         required: true
         content:
@@ -631,6 +646,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/projects:
@@ -785,6 +802,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
     delete:
@@ -859,6 +878,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/projects/{id}/quotas:
@@ -896,6 +917,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/projects/{id}/stats:
@@ -982,6 +1005,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/projects/{id}/users/{user_id}:
@@ -1054,6 +1079,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/tenants:
@@ -1099,6 +1126,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/tenants/{name}:
@@ -1212,6 +1241,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    RequestTooLarge:
+      description: Request body exceeds the 1 MiB limit.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     Unauthorized:
       description: Missing or invalid bearer access token.
       content:
@@ -1270,13 +1305,14 @@ components:
           type: string
         email:
           type: string
-          format: email
+          description: Empty when the token does not include an email claim.
         roles:
           type: array
           items:
             type: string
     TenantResources:
       type: object
+      additionalProperties: false
       properties:
         cpu:
           type: string
@@ -1289,6 +1325,7 @@ components:
           example: 10Gi
     TenantVCluster:
       type: object
+      additionalProperties: false
       properties:
         version:
           type: string
@@ -1379,6 +1416,7 @@ components:
           format: date-time
     OrganizationInput:
       type: object
+      additionalProperties: false
       required:
       - name
       properties:
@@ -1436,6 +1474,7 @@ components:
           type: integer
     ProjectInput:
       type: object
+      additionalProperties: false
       required:
       - name
       properties:
@@ -1447,6 +1486,7 @@ components:
           type: string
     CreateProject:
       type: object
+      additionalProperties: false
       required:
       - name
       properties:
@@ -1464,6 +1504,7 @@ components:
           type: integer
     ProjectQuotas:
       type: object
+      additionalProperties: false
       properties:
         maxTenants:
           type: integer
@@ -1520,6 +1561,7 @@ components:
           type: boolean
     OrganizationMembershipInput:
       type: object
+      additionalProperties: false
       required:
       - email
       properties:
@@ -1535,6 +1577,7 @@ components:
           default: member
     OrganizationRoleInput:
       type: object
+      additionalProperties: false
       required:
       - role
       properties:
@@ -1546,6 +1589,7 @@ components:
           - member
     ProjectMembershipInput:
       type: object
+      additionalProperties: false
       required:
       - email
       properties:
@@ -1560,6 +1604,7 @@ components:
           default: member
     ProjectRoleInput:
       type: object
+      additionalProperties: false
       required:
       - role
       properties:
@@ -1689,6 +1734,7 @@ components:
           format: date-time
     AdminStatus:
       type: object
+      additionalProperties: false
       required:
       - isAdmin
       properties:
