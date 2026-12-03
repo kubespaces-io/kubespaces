@@ -24,6 +24,12 @@ import (
 const (
 	startupTimeout  = 30 * time.Second
 	shutdownTimeout = 15 * time.Second
+
+	// The bundled Keycloak routinely takes longer to start than the API, so
+	// OIDC discovery gets its own, longer window and retries inside it rather
+	// than crash-looping the pod until the issuer answers.
+	oidcStartupTimeout = 3 * time.Minute
+	oidcRetryMaxDelay  = 10 * time.Second
 )
 
 func main() {
@@ -57,7 +63,7 @@ func run() error {
 		return fmt.Errorf("run migrations: %w", err)
 	}
 
-	authenticator, err := auth.New(startupCtx, cfg.OIDCIssuerURL, cfg.OIDCClientID)
+	authenticator, err := connectOIDC(ctx, cfg.OIDCIssuerURL, cfg.OIDCClientID)
 	if err != nil {
 		return fmt.Errorf("configure OIDC: %w", err)
 	}
@@ -73,6 +79,9 @@ func run() error {
 		Addr:              cfg.ListenAddr,
 		Handler:           srv.Router(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	errCh := make(chan error, 1)
@@ -94,4 +103,27 @@ func run() error {
 		return fmt.Errorf("shutdown: %w", err)
 	}
 	return nil
+}
+
+// connectOIDC retries issuer discovery with capped exponential backoff until
+// it succeeds or oidcStartupTimeout elapses. A wrong issuer URL still fails
+// startup, just not on the first refused connection.
+func connectOIDC(ctx context.Context, issuerURL, clientID string) (*auth.Authenticator, error) {
+	ctx, cancel := context.WithTimeout(ctx, oidcStartupTimeout)
+	defer cancel()
+
+	delay := time.Second
+	for attempt := 1; ; attempt++ {
+		authenticator, err := auth.New(ctx, issuerURL, clientID)
+		if err == nil {
+			return authenticator, nil
+		}
+		slog.Info("OIDC issuer not ready, retrying", "issuer", issuerURL, "attempt", attempt, "retry_in", delay, "error", err)
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, oidcRetryMaxDelay)
+	}
 }

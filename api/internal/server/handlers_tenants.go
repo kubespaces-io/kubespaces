@@ -15,8 +15,6 @@ import (
 	"github.com/kubespaces-io/kubespaces/api/internal/store"
 )
 
-const maxRequestBody = 1 << 20 // 1 MiB
-
 func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.FromContext(r.Context())
 	if !ok {
@@ -62,10 +60,7 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req createTenantRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	// API callers, including realm admins, do not have host Kubernetes RBAC.
@@ -95,11 +90,18 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 		if *item.value == "" {
 			*item.value = item.fallback
 		}
+		if *item.value == "" {
+			continue
+		}
 		quantity, err := resource.ParseQuantity(*item.value)
 		if err != nil || quantity.Sign() <= 0 {
 			respondError(w, http.StatusBadRequest, "resources."+item.field+" must be a positive Kubernetes resource quantity")
 			return
 		}
+	}
+
+	if *req.Resources == (TenantResources{}) {
+		req.Resources = nil
 	}
 
 	spec, err := json.Marshal(tenantSpec{Resources: req.Resources})

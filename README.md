@@ -73,7 +73,8 @@ binaries (goreleaser) and the `api`/`operator`/`frontend` images together.
 
 ```bash
 helm install kubespaces oci://ghcr.io/kubespaces-io/charts/kubespaces \
-  --namespace kubespaces --create-namespace
+  --namespace kubespaces --create-namespace \
+  --set operator.enabled=true
 ```
 
 The chart is published as a signed OCI artifact on every release; pin a
@@ -81,13 +82,14 @@ version with `--version X.Y.Z`. To install from a source checkout instead,
 point Helm at `charts/kubespaces`. Verify the chart signature with
 [`cosign`](docs/security.md).
 
-The default install is fully self-contained: API + frontend + PostgreSQL
-(official `postgres` image) + Keycloak (official image, dev mode, realm
-auto-imported). For production, toggle in external Postgres, an external OIDC
-provider, and real ingress — see `examples/values-production.yaml`.
+This evaluation install includes the Tenant operator and its CRD, the API, the
+frontend, PostgreSQL (official `postgres` image), and Keycloak (official image,
+dev mode, realm auto-imported). For production, see
+`examples/values-production.yaml` for external Postgres, OIDC, and ingress.
 
-**Acceptance test (gates every release):** fresh kind cluster →
-`helm install kubespaces` → working tenant + kubeconfig in under 10 minutes.
+The [local quickstart](docs/getting-started/quickstart.md) shows how to create a
+tenant and use its kubeconfig. The [kind E2E workflow](.github/workflows/e2e.yml)
+tests the operator-only tenant lifecycle; it does not exercise portal login.
 
 ## Dev loop
 
@@ -95,7 +97,7 @@ provider, and real ingress — see `examples/values-production.yaml`.
 make lint        # helm lint
 make template    # render manifests locally
 make kind-up     # local kind cluster
-make install     # install/upgrade the chart into the current context
+make kind-install # install the demo into the kind cluster
 ```
 
 ## Design notes
