@@ -44,6 +44,12 @@ spec:
               value: {{ include "kubespaces.oidc.issuerUrl" . | quote }}
             - name: KUBESPACES_OIDC_CLIENT_ID
               value: {{ .Values.oidc.clientId | quote }}
+            - name: KUBESPACES_TENANT_DEFAULT_CPU
+              value: {{ .Values.api.tenantResourceDefaults.cpu | quote }}
+            - name: KUBESPACES_TENANT_DEFAULT_MEMORY
+              value: {{ .Values.api.tenantResourceDefaults.memory | quote }}
+            - name: KUBESPACES_TENANT_DEFAULT_STORAGE
+              value: {{ .Values.api.tenantResourceDefaults.storage | quote }}
             {{- with .Values.api.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

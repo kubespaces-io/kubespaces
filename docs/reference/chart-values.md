@@ -11,6 +11,7 @@ profiles (kind demo, GKE test, production).
 ```yaml
 api:
   image: {repository: ghcr.io/kubespaces-io/api, tag: "", pullPolicy: IfNotPresent}
+  tenantResourceDefaults: {cpu: "2", memory: "4Gi", storage: "10Gi"}
 
 frontend:
   image: {repository: ghcr.io/kubespaces-io/frontend, tag: ""}
@@ -23,6 +24,11 @@ operator:
 
 Empty tags follow the chart's appVersion. For dev clusters use
 `pullPolicy: Always` or pin digests — mutable tags and node caches disagree.
+
+`api.tenantResourceDefaults` supplies CPU, memory, and storage when a new API
+request omits those fields. They are defaults, not maximums; a caller can still
+request a different positive quota. This setting does not affect existing
+tenants or CRs created directly with Kubernetes.
 
 ## Data & identity
 

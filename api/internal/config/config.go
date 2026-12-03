@@ -17,7 +17,8 @@ type Config struct {
 	OIDCIssuerURL string
 	OIDCClientID  string
 
-	ListenAddr string
+	ListenAddr             string
+	TenantResourceDefaults TenantResourceDefaults
 }
 
 const defaultListenAddr = ":8080"
@@ -54,6 +55,11 @@ func Load() (*Config, error) {
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("missing required environment variables: %v", missing)
 	}
+	defaults, err := loadTenantResourceDefaults()
+	if err != nil {
+		return nil, err
+	}
+	cfg.TenantResourceDefaults = defaults
 	return cfg, nil
 }
 

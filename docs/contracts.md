@@ -46,6 +46,10 @@ Roles from `realm_access.roles`: `kubespaces-admin` (sees all tenants),
 | GET | /api/v1/tenants/{name}/kubeconfig | – | kubeconfig YAML (`text/yaml`) — read from the Secret referenced by CR status |
 
 `Tenant` JSON: `{name, displayName, owner, phase, message, resources{cpu,memory,storage}, createdAt}`
+On create, omitted or empty resource fields use the configured defaults. The
+effective values are stored and sent to the Tenant CR; explicit values must be
+positive Kubernetes resource quantities. Existing tenants and Tenant CRs
+created directly are not changed.
 — `phase` mirrors CR status (`Pending|Provisioning|Ready|Deleting|Failed`);
 API returns `Unknown` if the CR is missing.
 
@@ -61,6 +65,7 @@ Errors: `{"error": "<message>"}` with 400/401/403/404/409/500.
 | KUBESPACES_OIDC_ISSUER_URL | OIDC issuer (discovery) |
 | KUBESPACES_OIDC_CLIENT_ID | expected audience/azp (`kubespaces`) |
 | KUBESPACES_LISTEN_ADDR | default `:8080` |
+| KUBESPACES_TENANT_DEFAULT_CPU / MEMORY / STORAGE | Positive quota defaults for API-created tenants; `2` / `4Gi` / `10Gi` |
 
 In-cluster kubeconfig is implicit (ServiceAccount).
 

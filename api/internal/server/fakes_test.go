@@ -80,6 +80,7 @@ func (f *fakeStore) Audit(_ context.Context, _, action string, _ map[string]any)
 type fakeCluster struct {
 	states      map[string]k8s.TenantState
 	kubeconfigs map[string][]byte
+	createdSpec *k8s.TenantSpec
 
 	createErr error
 }
@@ -95,6 +96,7 @@ func (f *fakeCluster) CreateTenant(_ context.Context, spec k8s.TenantSpec) error
 	if f.createErr != nil {
 		return f.createErr
 	}
+	f.createdSpec = &spec
 	f.states[spec.Name] = k8s.TenantState{Phase: "Pending"}
 	return nil
 }

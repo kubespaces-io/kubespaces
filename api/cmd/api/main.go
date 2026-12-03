@@ -68,7 +68,7 @@ func run() error {
 	}
 
 	st := store.New(pool)
-	srv := server.New(st, st, cluster, authenticator.Middleware)
+	srv := server.New(st, st, cluster, authenticator.Middleware, cfg.TenantResourceDefaults)
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           srv.Router(),

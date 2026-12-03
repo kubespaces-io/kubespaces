@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/kubespaces-io/kubespaces/api/internal/auth"
 	"github.com/kubespaces-io/kubespaces/api/internal/k8s"
@@ -70,6 +71,29 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 	if err := ValidateTenantName(req.Name); err != nil {
 		respondError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+
+	if req.Resources == nil {
+		req.Resources = &TenantResources{}
+	}
+	defaults := s.tenantResourceDefaults
+	for _, item := range []struct {
+		field    string
+		value    *string
+		fallback string
+	}{
+		{"cpu", &req.Resources.CPU, defaults.CPU},
+		{"memory", &req.Resources.Memory, defaults.Memory},
+		{"storage", &req.Resources.Storage, defaults.Storage},
+	} {
+		if *item.value == "" {
+			*item.value = item.fallback
+		}
+		quantity, err := resource.ParseQuantity(*item.value)
+		if err != nil || quantity.Sign() <= 0 {
+			respondError(w, http.StatusBadRequest, "resources."+item.field+" must be a positive Kubernetes resource quantity")
+			return
+		}
 	}
 
 	spec, err := json.Marshal(tenantSpec{Resources: req.Resources, VCluster: req.VCluster})
