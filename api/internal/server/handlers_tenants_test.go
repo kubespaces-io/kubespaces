@@ -444,3 +444,48 @@ func TestCreateTenantRejectsInvalidResourceBeforeWriting(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateTenantRejectsHostOnlyVClusterSettings(t *testing.T) {
+	fields := []string{
+		`"version":"0.35.2"`,
+		`"kubernetesVersion":"v1.36.0"`,
+		`"valuesOverrides":{"replicaCount":1}`,
+	}
+	callers := map[string]*auth.Claims{
+		"realm admin": adminClaims,
+		"member":      memberClaims,
+		"no role":     {Subject: "oidc-user"},
+	}
+	for role, claims := range callers {
+		for _, field := range fields {
+			t.Run(role+"/"+field, func(t *testing.T) {
+				fs, fc := newFakeStore(), newFakeCluster()
+				rec := doRequest(t, claims, fs, fc, http.MethodPost, "/api/v1/tenants",
+					`{"name":"team-a","vcluster":{`+field+`}}`)
+				if rec.Code != http.StatusForbidden {
+					t.Fatalf("status = %d, want 403; body %s", rec.Code, rec.Body.String())
+				}
+				if len(fs.tenants) != 0 || len(fc.states) != 0 || len(fs.auditEntries) != 0 {
+					t.Fatal("forbidden request wrote tenant state")
+				}
+			})
+		}
+	}
+}
+
+func TestCreateTenantAllowsEmptyVClusterBlock(t *testing.T) {
+	for _, block := range []string{`null`, `{}`, `{"valuesOverrides":{}}`} {
+		t.Run(block, func(t *testing.T) {
+			fs, fc := newFakeStore(), newFakeCluster()
+			rec := doRequest(t, memberClaims, fs, fc, http.MethodPost, "/api/v1/tenants",
+				`{"name":"team-a","vcluster":`+block+`}`)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("status = %d, want 201; body %s", rec.Code, rec.Body.String())
+			}
+			spec := fs.tenants["team-a"].Spec
+			if len(spec) == 0 || strings.Contains(string(spec), "vcluster") {
+				t.Fatalf("unexpected stored spec: %s", spec)
+			}
+		})
+	}
+}
