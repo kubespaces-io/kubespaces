@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/kubespaces-io/kubespaces/api/internal/config"
 	"net/http"
 	"os"
 	"strings"
@@ -43,7 +44,7 @@ func TestOpenAPIRoutesMatchRouter(t *testing.T) {
 	}
 
 	routes := map[string]bool{}
-	server := New(nil, nil, nil, func(next http.Handler) http.Handler { return next })
+	server := New(nil, nil, nil, func(next http.Handler) http.Handler { return next }, config.TenantResourceDefaults{})
 	if err := chi.Walk(server.Router().(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		// chi uses both forms of the trailing slash for a mounted "/" handler.
 		if route != "/" {
