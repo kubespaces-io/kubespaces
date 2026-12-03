@@ -45,8 +45,25 @@ spec:
           {{- $appsGwName := default $netAppsGw.name $tappsGw.name }}
           {{- $appsGwNamespace := default $netAppsGw.namespace $tappsGw.namespace }}
           {{- $appsClusterIssuer := default $net.clusterIssuer $tapps.clusterIssuer }}
-          {{- if or .Values.operator.vclusterChartRef .Values.operator.vclusterChartVersion $apiDomain $appsDomain }}
+          {{- $isolation := .Values.operator.tenantIsolation | default dict }}
+          {{- $podSecurity := $isolation.podSecurity | default "" }}
+          {{- if not (has $podSecurity (list "" "audit" "baseline")) }}
+          {{- fail "operator.tenantIsolation.podSecurity must be empty, audit, or baseline" }}
+          {{- end }}
+          {{- $isolateIngress := $isolation.ingress | default false }}
+          {{- if not (kindIs "bool" $isolateIngress) }}
+          {{- fail "operator.tenantIsolation.ingress must be a boolean" }}
+          {{- end }}
+          {{- if or .Values.operator.vclusterChartRef .Values.operator.vclusterChartVersion $apiDomain $appsDomain $podSecurity $isolateIngress }}
           env:
+            {{- if $podSecurity }}
+            - name: KUBESPACES_TENANT_POD_SECURITY
+              value: {{ $podSecurity | quote }}
+            {{- end }}
+            {{- if $isolateIngress }}
+            - name: KUBESPACES_TENANT_INGRESS_ISOLATION
+              value: "true"
+            {{- end }}
             {{- with .Values.operator.vclusterChartRef }}
             - name: VCLUSTER_CHART_REF
               value: {{ . | quote }}

@@ -7,8 +7,10 @@ For reporting vulnerabilities see [SECURITY.md](https://github.com/kubespaces-io
 
 - **Tenants are untrusted.** A tenant gets a full virtual cluster; everything
   it can do against the host must flow through vCluster's syncer plus the
-  namespace boundary (ResourceQuota, LimitRange — and NetworkPolicy/PSS on the
-  roadmap). Tenant isolation escapes are our highest-severity bug class.
+  namespace boundary: ResourceQuota and LimitRange, plus
+  [opt-in ingress isolation and Pod Security](guides/tenant-isolation.md).
+  Default-deny egress and restricted enforcement remain on the roadmap.
+  Tenant isolation escapes are our highest-severity bug class.
 - **The API is untrusted until proven otherwise.** Every request is
   authenticated via OIDC (JWT verified against the issuer; audience/azp
   checked). Members only see their own tenants; name enumeration is prevented
