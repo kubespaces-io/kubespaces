@@ -42,13 +42,21 @@ func (s *Server) handleAdminSetUserAdmin(w http.ResponseWriter, r *http.Request)
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if err := s.tenancy.SetUserAdmin(r.Context(), chi.URLParam(r, "id"), req.IsAdmin); err != nil {
+	if req.IsAdmin == nil {
+		respondError(w, http.StatusBadRequest, "isAdmin is required")
+		return
+	}
+	if err := s.tenancy.SetUserAdmin(r.Context(), chi.URLParam(r, "id"), *req.IsAdmin); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			respondError(w, http.StatusNotFound, "user not found")
+			return
+		}
+		if errors.Is(err, store.ErrLastAdmin) {
+			respondError(w, http.StatusConflict, "cannot revoke the last platform admin")
 			return
 		}
 		respondInternal(w, "set user admin", err)
 		return
 	}
-	respondJSON(w, http.StatusOK, map[string]bool{"isAdmin": req.IsAdmin})
+	respondJSON(w, http.StatusOK, map[string]bool{"isAdmin": *req.IsAdmin})
 }

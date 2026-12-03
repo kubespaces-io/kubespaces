@@ -106,14 +106,64 @@ func (s *Store) GetUserByEmail(ctx context.Context, email string) (*User, error)
 	return scanUser(s.pool.QueryRow(ctx, q, email))
 }
 
-// SetUserAdmin toggles a user's admin flag (admin API).
+// ErrLastAdmin is returned when a revocation would leave no platform admin.
+// The Keycloak role only bootstraps admin on first login, so with no admin
+// left nobody could grant the role again without editing the database.
+var ErrLastAdmin = errors.New("cannot revoke the last platform admin")
+
+// SetUserAdmin toggles a user's admin flag (admin API). Revoking the only
+// remaining admin fails with ErrLastAdmin.
 func (s *Store) SetUserAdmin(ctx context.Context, userID string, admin bool) error {
-	ct, err := s.pool.Exec(ctx, `UPDATE users SET is_admin = $2, updated_at = now() WHERE id = $1`, userID, admin)
+	if admin {
+		ct, err := s.pool.Exec(ctx, `UPDATE users SET is_admin = true, updated_at = now() WHERE id = $1`, userID)
+		if err != nil {
+			return fmt.Errorf("set user admin: %w", err)
+		}
+		if ct.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	// Lock every admin row so concurrent revocations serialize: a waiter
+	// re-reads the locked rows and skips any that are no longer admins.
+	rows, err := tx.Query(ctx, `SELECT id = $1 FROM users WHERE is_admin FOR UPDATE`, userID)
+	if err != nil {
+		return fmt.Errorf("lock admins: %w", err)
+	}
+	admins, targetIsAdmin := 0, false
+	for rows.Next() {
+		var isTarget bool
+		if err := rows.Scan(&isTarget); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan admin: %w", err)
+		}
+		admins++
+		targetIsAdmin = targetIsAdmin || isTarget
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("lock admins: %w", err)
+	}
+	if targetIsAdmin && admins <= 1 {
+		return ErrLastAdmin
+	}
+
+	ct, err := tx.Exec(ctx, `UPDATE users SET is_admin = false, updated_at = now() WHERE id = $1`, userID)
 	if err != nil {
 		return fmt.Errorf("set user admin: %w", err)
 	}
 	if ct.RowsAffected() == 0 {
 		return ErrNotFound
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
 }

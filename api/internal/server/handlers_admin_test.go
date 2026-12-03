@@ -73,6 +73,9 @@ func TestAdminSetUserAdmin(t *testing.T) {
 	}{
 		{name: "member rejected", body: `{"isAdmin":true}`, status: http.StatusForbidden},
 		{name: "invalid JSON", admin: true, body: `{"isAdmin":`, status: http.StatusBadRequest},
+		{name: "empty body object", admin: true, body: `{}`, status: http.StatusBadRequest},
+		{name: "null isAdmin", admin: true, body: `{"isAdmin":null}`, status: http.StatusBadRequest},
+		{name: "last admin", admin: true, body: `{"isAdmin":false}`, storeErr: store.ErrLastAdmin, callsStore: true, status: http.StatusConflict},
 		{name: "user missing", admin: true, body: `{"isAdmin":false}`, storeErr: store.ErrNotFound, callsStore: true, status: http.StatusNotFound},
 		{name: "store failure", admin: true, body: `{"isAdmin":false}`, storeErr: errTestTenancyStore, callsStore: true, status: http.StatusInternalServerError},
 		{name: "admin clears flag", admin: true, body: `{"isAdmin":false}`, callsStore: true, status: http.StatusOK},
@@ -91,5 +94,17 @@ func TestAdminSetUserAdmin(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAdminSetUserAdminGrant(t *testing.T) {
+	f := &adminHandlerStore{handlerTenancyFixture: newHandlerTenancyFixture(t, true)}
+	rec := doTenancyHandlerRequest(f, &f.user, http.MethodPost, "/admin/users/target/admin", `{"isAdmin":true}`)
+	requireTenancyStatus(t, rec, http.StatusOK)
+	if !f.setCalled || f.setID != "target" || !f.setAdmin {
+		t.Fatalf("SetUserAdmin call mismatch: called=%v id=%q admin=%v", f.setCalled, f.setID, f.setAdmin)
+	}
+	if got := decodeTenancyResponse[map[string]bool](t, rec); !got["isAdmin"] {
+		t.Fatalf("expected isAdmin:true, got %+v", got)
 	}
 }
