@@ -177,6 +177,10 @@ operator:
     repository: ghcr.io/kubespaces-io/operator
     tag: ""
     pullPolicy: IfNotPresent
+  # legacy keeps compatibility; scoped is an opt-in permission envelope for
+  # the pinned OSS vCluster chart and supported Gateway features.
+  rbac:
+    mode: legacy
   # Install the Tenant CRD with the chart (rendered from files/crd-tenants.yaml,
   # synced from operator/config/crd). It carries helm.sh/resource-policy: keep,
   # so it survives `helm uninstall` rather than cascade-deleting every tenant.

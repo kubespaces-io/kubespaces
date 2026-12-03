@@ -1,4 +1,40 @@
 {{- if .Values.operator.enabled }}
+{{- /*
+  Networking config resolution. The top-level .Values.networking.*
+  block is the documented home for the shared domain + gateways; the
+  older .Values.operator.tenantApi.* / tenantApps.* keys still work and
+  take precedence when set (backward compatible). Each value below is
+  "old key if set, else networking default" via `default <fallback> <value>`.
+*/}}
+{{- $net := .Values.networking | default dict }}
+{{- $netApiGw := $net.apiGateway | default dict }}
+{{- $netAppsGw := $net.appsGateway | default dict }}
+{{- $ta := .Values.operator.tenantApi | default dict }}
+{{- $taGw := $ta.gateway | default dict }}
+{{- $tapps := .Values.operator.tenantApps | default dict }}
+{{- $tappsGw := $tapps.gateway | default dict }}
+{{- $apiDomain := default $net.domain $ta.domain }}
+{{- $gwName := default $netApiGw.name $taGw.name }}
+{{- $gwNamespace := default $netApiGw.namespace $taGw.namespace }}
+{{- $gwSection := default $netApiGw.sectionName $taGw.sectionName }}
+{{- $extDnsTarget := default $net.externalDnsTarget $ta.externalDnsTarget }}
+{{- $appsDomain := default $net.domain $tapps.domain }}
+{{- $appsGwName := default $netAppsGw.name $tappsGw.name }}
+{{- $appsGwNamespace := default $netAppsGw.namespace $tappsGw.namespace }}
+{{- $appsClusterIssuer := default $net.clusterIssuer $tapps.clusterIssuer }}
+{{- $apiNetworking := and $apiDomain $gwName $gwNamespace }}
+{{- $appsNetworking := and $appsDomain $appsGwName $appsGwNamespace $appsClusterIssuer }}
+{{- $rbac := .Values.operator.rbac | default dict }}
+{{- $mode := $rbac.mode | default "legacy" }}
+{{- if not (has $mode (list "legacy" "scoped")) }}
+  {{- fail "operator.rbac.mode must be legacy or scoped" }}
+{{- end }}
+{{- if and (eq $mode "scoped") .Values.operator.vclusterChartRef (ne .Values.operator.vclusterChartRef "oci://ghcr.io/kubespaces-io/charts/vcluster") }}
+  {{- fail "operator.rbac.mode=scoped supports only the KubeSpaces vCluster OCI mirror" }}
+{{- end }}
+{{- if and (eq $mode "scoped") .Values.operator.vclusterChartVersion (ne .Values.operator.vclusterChartVersion "0.35.2") }}
+  {{- fail "operator.rbac.mode=scoped supports only vCluster chart 0.35.2" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,29 +58,6 @@ spec:
           image: {{ include "kubespaces.image" (dict "ctx" . "image" .Values.operator.image) }}
           imagePullPolicy: {{ .Values.operator.image.pullPolicy }}
           args: ["--leader-elect"]
-          {{- /*
-            Networking config resolution. The top-level .Values.networking.*
-            block is the documented home for the shared domain + gateways; the
-            older .Values.operator.tenantApi.* / tenantApps.* keys still work and
-            take precedence when set (backward compatible). Each value below is
-            "old key if set, else networking default" via `default <fallback> <value>`.
-          */}}
-          {{- $net := .Values.networking | default dict }}
-          {{- $netApiGw := $net.apiGateway | default dict }}
-          {{- $netAppsGw := $net.appsGateway | default dict }}
-          {{- $ta := .Values.operator.tenantApi | default dict }}
-          {{- $taGw := $ta.gateway | default dict }}
-          {{- $tapps := .Values.operator.tenantApps | default dict }}
-          {{- $tappsGw := $tapps.gateway | default dict }}
-          {{- $apiDomain := default $net.domain $ta.domain }}
-          {{- $gwName := default $netApiGw.name $taGw.name }}
-          {{- $gwNamespace := default $netApiGw.namespace $taGw.namespace }}
-          {{- $gwSection := default $netApiGw.sectionName $taGw.sectionName }}
-          {{- $extDnsTarget := default $net.externalDnsTarget $ta.externalDnsTarget }}
-          {{- $appsDomain := default $net.domain $tapps.domain }}
-          {{- $appsGwName := default $netAppsGw.name $tappsGw.name }}
-          {{- $appsGwNamespace := default $netAppsGw.namespace $tappsGw.namespace }}
-          {{- $appsClusterIssuer := default $net.clusterIssuer $tapps.clusterIssuer }}
           {{- if or .Values.operator.vclusterChartRef .Values.operator.vclusterChartVersion $apiDomain $appsDomain }}
           env:
             {{- with .Values.operator.vclusterChartRef }}
@@ -106,21 +119,128 @@ metadata:
   labels:
     {{- include "kubespaces.labels" . | nindent 4 }}
 ---
-# The operator provisions vClusters (namespaces, quotas, workloads, RBAC) so it
-# carries broad rights for now. TODO: replace with the controller-gen role from
-# operator/config/rbac once the surface stabilizes.
+{{- $operator := printf "%s-operator" (include "kubespaces.fullname" .) }}
+{{- $role := printf "%s-scoped" $operator }}
+{{- if eq $mode "scoped" }}
+# Permission envelope for the pinned OSS vCluster chart and operator. Do not
+# grant bind or escalate: the Kubernetes API must enforce the same rule ceiling
+# when the Helm client creates Tenant releases' roles and bindings.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $role }}
+  labels:
+    {{- include "kubespaces.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["kubespaces.io"]
+    resources: ["tenants"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: ["kubespaces.io"]
+    resources: ["tenants/status"]
+    verbs: ["get", "patch", "update"]
+  # OwnerReferencesPermissionEnforcement checks this permission when the
+  # reconciler sets blockOwnerDeletion on the tenant Namespace reference.
+  - apiGroups: ["kubespaces.io"]
+    resources: ["tenants/finalizers"]
+    verbs: ["update"]
+  - apiGroups: [""]
+    resources: ["namespaces", "resourcequotas", "limitranges", "configmaps", "secrets", "services", "serviceaccounts", "endpoints", "pods", "persistentvolumeclaims"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/exec", "pods/attach", "pods/portforward"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/status", "pods/ephemeralcontainers", "pods/resize"]
+    verbs: ["patch", "update"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["", "events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create", "get", "list", "patch", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["snapshot.storage.k8s.io"]
+    resources: ["volumesnapshotclasses"]
+    verbs: ["get", "list"]
+  - apiGroups: ["snapshot.storage.k8s.io"]
+    resources: ["volumesnapshots", "volumesnapshotcontents"]
+    verbs: ["create", "delete", "get", "list", "patch", "update"]
+  {{- if $apiNetworking }}
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["referencegrants", "tlsroutes"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  {{- end }}
+  {{- if $appsNetworking }}
+  # The vCluster Role contains Gateway and HTTPRoute writes, whereas the
+  # vCluster ClusterRole also needs discovery and GatewayClass reads.
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gateways", "httproutes"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gatewayclasses", "referencegrants"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  {{- end }}
+---
+# Leader election is limited to the operator's release namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $role }}-leader
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubespaces.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create", "get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $role }}-leader
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubespaces.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $role }}-leader
+subjects:
+  - kind: ServiceAccount
+    name: {{ $operator }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- end }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "kubespaces.fullname" . }}-operator
+  # Use a distinct name in scoped mode because Kubernetes roleRef is immutable.
+  name: {{ if eq $mode "scoped" }}{{ $role }}{{ else }}{{ $operator }}{{ end }}
   labels:
     {{- include "kubespaces.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: cluster-admin
+  name: {{ if eq $mode "scoped" }}{{ $role }}{{ else }}cluster-admin{{ end }}
 subjects:
   - kind: ServiceAccount
-    name: {{ include "kubespaces.fullname" . }}-operator
+    name: {{ $operator }}
     namespace: {{ .Release.Namespace }}
 {{- end }}

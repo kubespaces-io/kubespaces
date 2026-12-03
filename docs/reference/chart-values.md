@@ -24,6 +24,48 @@ operator:
 Empty tags follow the chart's appVersion. For dev clusters use
 `pullPolicy: Always` or pin digests — mutable tags and node caches disagree.
 
+### Operator RBAC modes
+
+`operator.rbac.mode=legacy` is the current default. It binds the operator to
+`cluster-admin`. For a disposable validation cluster, opt in to
+`operator.rbac.mode=scoped` with `operator.enabled=true`. That mode grants
+explicit resource types and verbs for the pinned OSS vCluster chart
+`0.35.2`, plus the permissions needed by the enabled host Gateway features.
+It does not grant wildcards, `bind`, `escalate`, or `impersonate`.
+Leader election is scoped to the Helm release namespace.
+
+With ordinary Kubernetes RBAC, an identity that lacks `bind` and `escalate`
+must already hold the requested permissions at the corresponding scope before
+it can create a role or bind it. Keep the operator ServiceAccount free of other
+elevated bindings. The pinned chart's rendered roles are not aggregated.
+Alternate charts, aggregated ClusterRoles, and host-admin custom values that
+require permissions outside the scoped rules are outside this profile.
+
+This is a narrower permission envelope, not namespace isolation for the
+operator. It still needs some cluster-wide access to workload objects,
+Secrets, namespaces, snapshots, and RBAC objects to provision dynamically named
+namespace releases. Production use requires host admission policies that
+constrain where the operator and syncers can act, which identities workloads
+can use, and what workloads and RBAC labels are allowed. Review any existing
+aggregated roles and keep write access to Tenant CRs restricted to trusted host
+operators. Do not treat this mode as safe for untrusted host administrators.
+
+To validate an upgrade, keep the same Helm release name and configuration and
+change only the RBAC mode. The chart uses a distinct binding name because a
+binding's `roleRef` cannot be changed in place. After a successful Helm upgrade,
+verify the old `cluster-admin` binding is gone and the ServiceAccount has no
+other broad bindings. Test tenant creation, API access via kubeconfig, Helm
+reconciliation of an existing tenant, and cleanup. If you use tenant API or
+apps exposure, separately verify the TLSRoute, ReferenceGrant, Certificate,
+listener, and HTTPRoute. Keep the existing Gateway configuration until its
+tenants have been cleaned up.
+
+With Helm 3/4, Python 3 and PyYAML available, run
+`python3 scripts/check-operator-rbac.py` from the repository root to verify
+both rendered permission profiles against the mirrored chart. This check is
+not a substitute for testing the installation or an upgrade against a live
+Kubernetes API with the target admission policies.
+
 ## Data & identity
 
 ```yaml
