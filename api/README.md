@@ -6,7 +6,8 @@ persists tenant metadata and an audit log in Postgres, and creates/deletes
 provisions vClusters itself — the operator does; tenant status is read live
 from the CR.
 
-See `docs/contracts.md` at the repo root for the full API contract.
+See [OpenAPI 3.0](openapi.yaml) for routes and payloads, and
+[the component contract](../docs/contracts.md) for cross-component behavior.
 
 ## Run locally
 
