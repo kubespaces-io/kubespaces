@@ -1,5 +1,7 @@
-# All-in-one demo profile for a local kind cluster (also the default values,
-# spelled out for clarity). Everything self-contained, no ingress.
+# All-in-one demo profile for a disposable local kind cluster. No ingress.
+operator:
+  enabled: true
+
 postgresql:
   enabled: true
   persistence:

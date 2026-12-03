@@ -72,15 +72,16 @@
 
 ```bash
 helm install kubespaces charts/kubespaces \
-  --namespace kubespaces --create-namespace
+  --namespace kubespaces --create-namespace \
+  --set operator.enabled=true
 ```
 
-默认安装完全自包含：API + 前端 + PostgreSQL（官方 `postgres` 镜像）+
+此试用安装包含租户 Operator、CRD、API、前端、PostgreSQL（官方 `postgres` 镜像）+
 Keycloak（官方镜像，dev 模式，自动导入 realm）。生产环境请切换为外部
 Postgres、外部 OIDC 提供方与真实 ingress —— 参见 `examples/values-production.yaml`。
 
-**验收测试（每次发布的门禁）：** 全新 kind 集群 →
-`helm install kubespaces` → 10 分钟内得到可用租户 + kubeconfig。
+[本地快速入门](docs/getting-started/quickstart.md)介绍如何创建租户并使用其 kubeconfig。
+[kind E2E 工作流](.github/workflows/e2e.yml)仅验证 Operator 的租户生命周期，不测试门户登录。
 
 ## 开发循环
 
@@ -88,7 +89,7 @@ Postgres、外部 OIDC 提供方与真实 ingress —— 参见 `examples/values
 make lint        # helm lint
 make template    # 本地渲染 manifests
 make kind-up     # 本地 kind 集群
-make install     # 将 chart 安装/升级到当前 context
+make kind-install # 将演示环境安装到 kind 集群
 ```
 
 ## 设计说明

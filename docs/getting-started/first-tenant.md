@@ -60,6 +60,15 @@ For every Tenant the operator created, on the host cluster:
 Inside the tenant you are cluster-admin. On the host you own exactly one
 namespace, capped by the quota — that asymmetry is the entire point.
 
+!!! note "Without exposure (Tier 1)"
+    With no tenant API domain configured, the downloaded kubeconfig points at
+    `https://localhost:8443` — the vCluster's default export. Forward the
+    tenant's API server to exactly that port before using it:
+
+    ```bash
+    kubectl port-forward -n kubespaces-tenant-team-atlas svc/team-atlas 8443:443
+    ```
+
 ## Day-2
 
 ```bash

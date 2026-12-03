@@ -7,11 +7,14 @@ app URLs — Tenant as a Service, on your own infrastructure, Apache 2.0.
 
 ```bash
 git clone https://github.com/kubespaces-io/kubespaces && cd kubespaces
-helm install kubespaces charts/kubespaces -n kubespaces --create-namespace
-kubespaces tenant create team-atlas --cpu 8 --memory 16Gi
-kubespaces tenant kubeconfig team-atlas --merge
-kubectl get nodes   # a real cluster, minutes later
+helm install kubespaces charts/kubespaces -n kubespaces --create-namespace \
+  --set operator.enabled=true
 ```
+
+If KubeSpaces is already installed on your cluster, skip the quickstart's
+cluster creation and installation steps. Start with
+[Create a tenant](getting-started/quickstart.md#3-create-a-tenant), which uses
+`kubectl` and does not require portal or CLI login.
 
 ## What you get
 
