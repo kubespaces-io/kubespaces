@@ -46,10 +46,13 @@ on official images, designed to be swapped out, not scaled up.
 
 The bundled Keycloak realm registers only the exact Auth.js callback
 `<portal-origin>/api/auth/callback/keycloak` and corresponding web origin.
-Set `frontend.publicUrl` to the canonical HTTP(S) origin for a portal behind a
-Gateway, a custom load balancer, or a nonstandard port. Otherwise the chart
-uses its Ingress host (HTTPS when Ingress TLS is configured), or the local
-evaluation origins `http://localhost:3000` and `http://localhost:8080`.
+When `frontend.publicUrl` is set, it is the only registered origin. Otherwise
+the chart registers every exposure it renders: the Ingress host (HTTPS when
+Ingress TLS is configured) and the `gatewayApi.host` HTTPRoute host (assumed to
+be an HTTPS listener on port 443). With neither enabled, it registers the local
+evaluation origins `http://localhost:3000` and `http://localhost:8080`. Set
+`frontend.publicUrl` to the canonical HTTP(S) origin for a plain-HTTP Gateway
+listener, a custom load balancer, a nonstandard port, or a wildcard host.
 Use the registered origin in your browser. The CLI's device authorization
 grant does not require a portal callback and remains available without the
 frontend.

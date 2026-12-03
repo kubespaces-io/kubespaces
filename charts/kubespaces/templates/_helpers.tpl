@@ -83,30 +83,44 @@ http://{{ include "kubespaces.fullname" . }}-keycloak:{{ .Values.keycloak.servic
 {{- end -}}
 
 {{/* Exact browser origins for the bundled Keycloak portal client. External
-realms are configured by their owners. A wildcard ingress needs an explicit
-publicUrl; host aliases are not automatically trusted. */}}
+realms are configured by their owners. frontend.publicUrl, when set, is the
+only origin (Auth.js builds every callback from it). Otherwise each enabled
+exposure contributes its host: the chart Ingress (https when ingress.tls is
+set) and the Gateway API HTTPRoute (assumed to be an HTTPS listener on 443;
+set frontend.publicUrl for any other scheme or port). With no exposure, the
+local port-forward origins are used. Wildcard hosts need an explicit publicUrl;
+host aliases are not automatically trusted. */}}
 {{- define "kubespaces.oidc.portalOrigins" -}}
+{{- $candidates := list -}}
 {{- if not .Values.frontend.enabled -}}
-{{- list | toJson -}}
-{{- else if or .Values.frontend.publicUrl .Values.ingress.enabled -}}
-{{- $origin := .Values.frontend.publicUrl -}}
-{{- if not $origin -}}
+{{- else if .Values.frontend.publicUrl -}}
+{{- $candidates = append $candidates .Values.frontend.publicUrl -}}
+{{- else -}}
+{{- if .Values.ingress.enabled -}}
 {{- $scheme := ternary "https" "http" (not (empty .Values.ingress.tls)) -}}
-{{- $origin = printf "%s://%s" $scheme .Values.ingress.host -}}
+{{- $candidates = append $candidates (printf "%s://%s" $scheme .Values.ingress.host) -}}
 {{- end -}}
-{{- $origin = lower (trimSuffix "/" $origin) -}}
+{{- if .Values.gatewayApi.enabled -}}
+{{- $candidates = append $candidates (printf "https://%s" .Values.gatewayApi.host) -}}
+{{- end -}}
+{{- if not $candidates -}}
+{{- $candidates = list "http://localhost:3000" "http://localhost:8080" -}}
+{{- end -}}
+{{- end -}}
+{{- $origins := list -}}
+{{- range $candidates -}}
+{{- $origin := lower (trimSuffix "/" .) -}}
 {{- if not (regexMatch `^https?://([a-z0-9._-]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?$` $origin) -}}
-{{- fail "the bundled Keycloak requires an exact portal HTTP(S) origin (set frontend.publicUrl without a path, query, credentials, or wildcard)" -}}
+{{- fail (printf "the bundled Keycloak requires an exact portal HTTP(S) origin, got %q (set frontend.publicUrl without a path, query, credentials, or wildcard)" .) -}}
 {{- end -}}
 {{- if hasPrefix "https://" $origin -}}
 {{- $origin = trimSuffix ":443" $origin -}}
 {{- else -}}
 {{- $origin = trimSuffix ":80" $origin -}}
 {{- end -}}
-{{- list $origin | toJson -}}
-{{- else -}}
-{{- list "http://localhost:3000" "http://localhost:8080" | toJson -}}
+{{- $origins = append $origins $origin -}}
 {{- end -}}
+{{- $origins | uniq | toJson -}}
 {{- end -}}
 
 {{/* ---------- Secret auto-generation ----------

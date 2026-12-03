@@ -45,6 +45,45 @@ class RealmTest(unittest.TestCase):
             "ingress.enabled=true", "ingress.host=portal.example.test", "ingress.tls[0].secretName=portal-tls",
         )
 
+    def test_gateway_origin(self):
+        self.assert_client(
+            ["https://portal.example.test"],
+            "gatewayApi.enabled=true", "gatewayApi.host=portal.example.test",
+        )
+
+    def test_ingress_and_gateway_origins(self):
+        self.assert_client(
+            ["https://portal.example.test", "https://gw.example.test"],
+            "ingress.enabled=true", "ingress.host=portal.example.test", "ingress.tls[0].secretName=portal-tls",
+            "gatewayApi.enabled=true", "gatewayApi.host=gw.example.test",
+        )
+        self.assert_client(
+            ["https://portal.example.test"],
+            "ingress.enabled=true", "ingress.host=portal.example.test", "ingress.tls[0].secretName=portal-tls",
+            "gatewayApi.enabled=true", "gatewayApi.host=portal.example.test",
+        )
+
+    def test_explicit_origin_overrides_gateway(self):
+        self.assert_client(
+            ["http://portal.example.test:8443"],
+            "frontend.publicUrl=http://portal.example.test:8443",
+            "gatewayApi.enabled=true", "gatewayApi.host=portal.example.test",
+        )
+
+    def test_shipped_profiles_have_no_wildcards(self):
+        for profile in sorted((REPO / "examples").glob("values-*.yaml")):
+            with self.subTest(profile=profile.name):
+                command = ["helm", "template", "demo", str(CHART), "-f", str(profile)]
+                rendered = subprocess.run(command, text=True, capture_output=True, check=False)
+                self.assertEqual(rendered.returncode, 0, rendered.stderr)
+                if "kubespaces-realm.json: |" not in rendered.stdout:
+                    continue
+                realm = rendered.stdout.split("kubespaces-realm.json: |", 1)[1].split("\n---", 1)[0]
+                client = json.loads(realm)["clients"][0]
+                for uri in client["redirectUris"] + client["webOrigins"]:
+                    self.assertNotIn("*", uri)
+                    self.assertNotEqual(uri, "+")
+
     def test_explicit_origin_takes_precedence(self):
         self.assert_client(
             ["https://portal.example.test:8443"],
@@ -71,6 +110,7 @@ class RealmTest(unittest.TestCase):
             ("frontend.publicUrl=https://user@portal.example.test",),
             ("frontend.publicUrl=ftp://portal.example.test",),
             ("ingress.enabled=true", "ingress.host=*.example.test"),
+            ("gatewayApi.enabled=true", "gatewayApi.host=*.example.test"),
         )
         for values in invalid_cases:
             with self.subTest(values=values):
