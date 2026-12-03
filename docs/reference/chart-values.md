@@ -62,9 +62,11 @@ tenants have been cleaned up.
 
 With Helm 3/4, Python 3 and PyYAML available, run
 `python3 scripts/check-operator-rbac.py` from the repository root to verify
-both rendered permission profiles against the mirrored chart. This check is
-not a substitute for testing the installation or an upgrade against a live
-Kubernetes API with the target admission policies.
+both rendered permission profiles against the mirrored chart. CI runs the same
+operator-only kind lifecycle for legacy and scoped RBAC, including kubeconfig
+access and cleanup. It does not cover a legacy-to-scoped upgrade or the optional
+Gateway integrations; validate those on a disposable cluster with the target
+admission policies.
 
 ## Data & identity
 
