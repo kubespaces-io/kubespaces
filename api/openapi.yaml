@@ -79,6 +79,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/RequestTooLarge'
         '500':
@@ -88,7 +90,8 @@ paths:
       tags:
       - Identity
       operationId: getIdentity
-      summary: Read the caller’s identity from the access token
+      summary: Read the caller’s identity and effective platform roles
+      description: Subject and email come from the access token. The platform admin role reflects the stored grant, not the token claim.
       responses:
         '200':
           description: Successful response.
@@ -98,6 +101,8 @@ paths:
                 $ref: '#/components/schemas/Identity'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/organizations:
     get:
       tags:
