@@ -28,7 +28,8 @@ verification, approval, trials). The open-source stack delegates identity to
 - **`users` is a thin projection** of Keycloak identities, JIT-provisioned from
   the OIDC token on first authenticated request (`UpsertUser` by `subject`).
   No password/verification/refresh columns — Keycloak owns those. `is_admin`
-  tracks a Keycloak admin claim (and is togglable via the admin API).
+  is seeded by the Keycloak admin claim at first provisioning. Afterward the
+  stored flag is authoritative, and can be changed through the admin API.
 - **Invitations** stay in the app DB (email-addressed, lifecycle preserved).
   Email delivery is best-effort/optional (logged when no SMTP is configured) —
   the invite is valid regardless.

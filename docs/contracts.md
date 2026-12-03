@@ -32,8 +32,12 @@ GitOps / kubectl ─────────────────────
 
 Base path `/api/v1`, JSON. Auth: `Authorization: Bearer <access token>` (JWT,
 validated against OIDC issuer discovery; audience/azp = `kubespaces`).
-Roles from `realm_access.roles`: `kubespaces-admin` (sees all tenants),
-`kubespaces-member` (sees own only, matched on token `sub`/`email` vs owner).
+The OIDC `kubespaces-admin` realm role seeds platform-admin status at first
+sign-in. For returning users, the stored platform-admin flag controls access:
+admins see all tenants, and other users see only their own (matched on token
+`sub`/`email` vs owner). An existing platform admin can grant or revoke stored
+admin status through the admin API. The `/me` response reports the effective
+`kubespaces-admin` role.
 
 | Method | Path | Body | Returns |
 |--------|------|------|---------|

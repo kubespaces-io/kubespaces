@@ -78,19 +78,18 @@ func isUniqueViolation(err error) bool {
 // ---------- Users ----------
 
 // UpsertUser provisions or refreshes a user from OIDC claims and returns it.
-// is_admin tracks the token's admin claim so Keycloak stays the source of
-// truth; the admin API can still flip it via SetUserAdmin.
-func (s *Store) UpsertUser(ctx context.Context, subject, email, displayName string, isAdmin bool) (*User, error) {
+// The token may bootstrap is_admin on insert only; afterward SetUserAdmin
+// controls the stored privilege and a refreshed profile must preserve it.
+func (s *Store) UpsertUser(ctx context.Context, subject, email, displayName string, bootstrapAdmin bool) (*User, error) {
 	const q = `
 		INSERT INTO users (subject, email, display_name, is_admin)
 		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (subject) DO UPDATE
 		  SET email = EXCLUDED.email,
 		      display_name = EXCLUDED.display_name,
-		      is_admin = EXCLUDED.is_admin,
 		      updated_at = now()
 		RETURNING id::text, subject, email, display_name, is_admin, created_at`
-	return scanUser(s.pool.QueryRow(ctx, q, subject, email, displayName, isAdmin))
+	return scanUser(s.pool.QueryRow(ctx, q, subject, email, displayName, bootstrapAdmin))
 }
 
 // GetUserBySubject looks up a user by OIDC subject.

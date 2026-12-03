@@ -27,7 +27,7 @@ type TenantStore interface {
 // TenancyStore is the persistence interface for the org/project/membership
 // domain. *store.Store satisfies it.
 type TenancyStore interface {
-	UpsertUser(ctx context.Context, subject, email, displayName string, isAdmin bool) (*store.User, error)
+	UpsertUser(ctx context.Context, subject, email, displayName string, bootstrapAdmin bool) (*store.User, error)
 	GetUserBySubject(ctx context.Context, subject string) (*store.User, error)
 	GetUserByEmail(ctx context.Context, email string) (*store.User, error)
 	SetUserAdmin(ctx context.Context, userID string, admin bool) error
@@ -127,6 +127,7 @@ func (s *Server) Router() http.Handler {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(s.auth)
+		r.Use(s.provisionUser)
 		r.Get("/me", handleMe)
 		r.Route("/tenants", func(r chi.Router) {
 			r.Get("/", s.handleListTenants)
@@ -135,14 +136,9 @@ func (s *Server) Router() http.Handler {
 			r.Delete("/{name}", s.handleDeleteTenant)
 			r.Get("/{name}/kubeconfig", s.handleKubeconfig)
 		})
-		// The tenancy domain needs the DB-projected caller, so it runs behind
-		// the JIT user-provisioning middleware.
-		r.Group(func(r chi.Router) {
-			r.Use(s.provisionUser)
-			s.mountOrganizations(r)
-			s.mountProjects(r)
-			s.mountAdmin(r)
-		})
+		s.mountOrganizations(r)
+		s.mountProjects(r)
+		s.mountAdmin(r)
 	})
 	return r
 }
