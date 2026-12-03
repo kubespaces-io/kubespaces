@@ -1,6 +1,10 @@
 # Default values: fully self-contained all-in-one install.
 # Production: disable built-in postgresql/keycloak and point at external services.
 
+# Production mode requires an externally managed identity provider. The default
+# keeps the bundled Keycloak available for local evaluation.
+deploymentMode: evaluation  # evaluation or production
+
 nameOverride: ""
 fullnameOverride: ""
 
