@@ -32,13 +32,12 @@ frontend:
   # (key "auth-secret") to bring your own.
   authSecret: ""
   existingSecret: ""
-  # Canonical browser-facing base URL of the portal, e.g.
-  # https://kubespaces.example.com — used for OAuth redirect callbacks. Leave
-  # empty to let Auth.js infer it from the request host (works behind a single
-  # ingress/gateway that fronts the portal). With bundled Keycloak, this must
-  # be an exact HTTP(S) origin. When empty, Keycloak registers the ingress host
-  # and/or https://<gatewayApi.host> when those are enabled, else localhost
-  # ports 3000 and 8080 (port-forward).
+  # Exact browser-facing portal origin, e.g. https://kubespaces.example.com.
+  # If empty, use the chart Ingress host (HTTPS with ingress.tls) and/or the
+  # chart HTTPRoute host (HTTPS assumed; the Gateway listener is external).
+  # Set explicitly for custom/unmanaged routing, HTTP-only Gateways, or
+  # nonstandard ports. Without a configured origin or chart route, bundled
+  # Keycloak registers only the localhost evaluation ports 3000 and 8080.
   publicUrl: ""
   image:
     repository: ghcr.io/kubespaces-io/frontend

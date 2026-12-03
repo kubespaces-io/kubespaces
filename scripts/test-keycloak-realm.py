@@ -12,10 +12,10 @@ CHART = REPO / "charts/kubespaces"
 CALLBACK_PATH = "/api/auth/callback/keycloak"
 
 
-def render(*values, realm_only=True):
+def render(*values, template="templates/keycloak/realm-configmap.yaml"):
     command = ["helm", "template", "demo", str(CHART)]
-    if realm_only:
-        command += ["--show-only", "templates/keycloak/realm-configmap.yaml"]
+    if template:
+        command += ["--show-only", template]
     for value in values:
         command += ["--set-string", value] if value.startswith("frontend.publicUrl=") else ["--set", value]
     return subprocess.run(command, text=True, capture_output=True, check=False)
@@ -46,9 +46,29 @@ class RealmTest(unittest.TestCase):
         )
 
     def test_gateway_origin(self):
-        self.assert_client(
-            ["https://portal.example.test"],
-            "gatewayApi.enabled=true", "gatewayApi.host=portal.example.test",
+        values = ("gatewayApi.enabled=true", "gatewayApi.host=portal.example.test")
+        self.assert_client(["https://portal.example.test"], *values)
+
+        frontend = render(*values, template="templates/frontend/deployment.yaml")
+        self.assertEqual(frontend.returncode, 0, frontend.stderr)
+        self.assertRegex(frontend.stdout, r'- name: AUTH_URL\s+value: "https://portal\.example\.test"')
+
+        route = render(*values, template="templates/httproute.yaml")
+        self.assertEqual(route.returncode, 0, route.stderr)
+        self.assertIn('hostnames:\n    - "portal.example.test"', route.stdout)
+        self.assertRegex(route.stdout, r"value: /api/auth\s+backendRefs:\s+- name: demo-kubespaces-frontend")
+        self.assertRegex(route.stdout, r"value: /api\s+backendRefs:\s+- name: demo-kubespaces-api")
+
+    def test_ingress_routes_auth_callbacks_to_the_frontend(self):
+        ingress = render("ingress.enabled=true", template="templates/ingress.yaml")
+        self.assertEqual(ingress.returncode, 0, ingress.stderr)
+        self.assertRegex(
+            ingress.stdout,
+            r"path: /api/auth\s+pathType: Prefix\s+backend:\s+service:\s+name: demo-kubespaces-frontend",
+        )
+        self.assertRegex(
+            ingress.stdout,
+            r"path: /api\s+pathType: Prefix\s+backend:\s+service:\s+name: demo-kubespaces-api",
         )
 
     def test_ingress_and_gateway_origins(self):
@@ -64,11 +84,14 @@ class RealmTest(unittest.TestCase):
         )
 
     def test_explicit_origin_overrides_gateway(self):
-        self.assert_client(
-            ["http://portal.example.test:8443"],
-            "frontend.publicUrl=http://portal.example.test:8443",
+        values = (
             "gatewayApi.enabled=true", "gatewayApi.host=portal.example.test",
+            "gatewayApi.gateway.sectionName=http", "frontend.publicUrl=http://portal.example.test:8443",
         )
+        self.assert_client(["http://portal.example.test:8443"], *values)
+        frontend = render(*values, template="templates/frontend/deployment.yaml")
+        self.assertEqual(frontend.returncode, 0, frontend.stderr)
+        self.assertRegex(frontend.stdout, r'- name: AUTH_URL\s+value: "http://portal\.example\.test:8443"')
 
     def test_shipped_profiles_have_no_wildcards(self):
         for profile in sorted((REPO / "examples").glob("values-*.yaml")):
@@ -98,7 +121,7 @@ class RealmTest(unittest.TestCase):
         self.assert_client([], "frontend.enabled=false")
 
     def test_external_realm_is_not_rendered(self):
-        rendered = render("keycloak.enabled=false", "oidc.issuerUrl=https://id.example.test", realm_only=False)
+        rendered = render("keycloak.enabled=false", "oidc.issuerUrl=https://id.example.test", template=None)
         self.assertEqual(rendered.returncode, 0, rendered.stderr)
         self.assertNotIn("kubespaces-realm.json:", rendered.stdout)
 

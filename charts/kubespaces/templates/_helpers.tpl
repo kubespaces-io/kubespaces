@@ -82,36 +82,53 @@ http://{{ include "kubespaces.fullname" . }}-keycloak:{{ .Values.keycloak.servic
 {{- end -}}
 {{- end -}}
 
-{{/* Exact browser origins for the bundled Keycloak portal client. External
-realms are configured by their owners. frontend.publicUrl, when set, is the
-only origin (Auth.js builds every callback from it). Otherwise each enabled
-exposure contributes its host: the chart Ingress (https when ingress.tls is
-set) and the Gateway API HTTPRoute (assumed to be an HTTPS listener on 443;
-set frontend.publicUrl for any other scheme or port). With no exposure, the
-local port-forward origins are used. Wildcard hosts need an explicit publicUrl;
-host aliases are not automatically trusted. */}}
-{{- define "kubespaces.oidc.portalOrigins" -}}
-{{- $candidates := list -}}
-{{- if not .Values.frontend.enabled -}}
-{{- else if .Values.frontend.publicUrl -}}
-{{- $candidates = append $candidates .Values.frontend.publicUrl -}}
-{{- else -}}
+{{/* Route origins are shared by the realm, Auth.js, and installation notes.
+The chart does not own the Gateway listener, so assume HTTPS unless
+frontend.publicUrl overrides it. */}}
+{{- define "kubespaces.frontend.exposureOrigins" -}}
+{{- $origins := list -}}
 {{- if .Values.ingress.enabled -}}
 {{- $scheme := ternary "https" "http" (not (empty .Values.ingress.tls)) -}}
-{{- $candidates = append $candidates (printf "%s://%s" $scheme .Values.ingress.host) -}}
+{{- $origins = append $origins (printf "%s://%s" $scheme .Values.ingress.host) -}}
 {{- end -}}
 {{- if .Values.gatewayApi.enabled -}}
-{{- $candidates = append $candidates (printf "https://%s" .Values.gatewayApi.host) -}}
+{{- $origins = append $origins (printf "https://%s" .Values.gatewayApi.host) -}}
 {{- end -}}
+{{- $origins | uniq | toJson -}}
+{{- end -}}
+
+{{/* Keep request-based Auth.js host selection for local evaluation or two
+different exposed origins unless the operator chooses a canonical URL. */}}
+{{- define "kubespaces.frontend.publicUrl" -}}
+{{- if .Values.frontend.publicUrl -}}
+{{- trimSuffix "/" .Values.frontend.publicUrl -}}
+{{- else -}}
+{{- $exposures := include "kubespaces.frontend.exposureOrigins" . | fromJsonArray -}}
+{{- if eq (len $exposures) 1 -}}
+{{- first $exposures -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Exact browser origins for the bundled Keycloak portal client.
+Wildcard hosts need an explicit publicUrl; aliases are not trusted. */}}
+{{- define "kubespaces.oidc.portalOrigins" -}}
+{{- $candidates := list -}}
+{{- if .Values.frontend.enabled -}}
+{{- if .Values.frontend.publicUrl -}}
+{{- $candidates = list (include "kubespaces.frontend.publicUrl" .) -}}
+{{- else -}}
+{{- $candidates = include "kubespaces.frontend.exposureOrigins" . | fromJsonArray -}}
 {{- if not $candidates -}}
 {{- $candidates = list "http://localhost:3000" "http://localhost:8080" -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $origins := list -}}
 {{- range $candidates -}}
 {{- $origin := lower (trimSuffix "/" .) -}}
 {{- if not (regexMatch `^https?://([a-z0-9._-]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?$` $origin) -}}
-{{- fail (printf "the bundled Keycloak requires an exact portal HTTP(S) origin, got %q (set frontend.publicUrl without a path, query, credentials, or wildcard)" .) -}}
+{{- fail "the bundled Keycloak requires an exact portal HTTP(S) origin (set frontend.publicUrl without a path, query, credentials, or wildcard)" -}}
 {{- end -}}
 {{- if hasPrefix "https://" $origin -}}
 {{- $origin = trimSuffix ":443" $origin -}}

@@ -53,9 +53,11 @@ be an HTTPS listener on port 443). With neither enabled, it registers the local
 evaluation origins `http://localhost:3000` and `http://localhost:8080`. Set
 `frontend.publicUrl` to the canonical HTTP(S) origin for a plain-HTTP Gateway
 listener, a custom load balancer, a nonstandard port, or a wildcard host.
-Use the registered origin in your browser. The CLI's device authorization
-grant does not require a portal callback and remains available without the
-frontend.
+Use the registered origin in your browser and configure the parent Gateway
+with a matching listener and, for HTTPS, a valid certificate. Set
+`oidc.issuerUrl` to a Keycloak realm URL reachable from both the browser
+and the pods. The CLI's device authorization grant does not require a
+portal callback and remains available without the frontend.
 
 An upgrade changes the bootstrap manifest, not an already imported realm.
 [Keycloak skips startup import for an existing realm](https://www.keycloak.org/server/importExport).
