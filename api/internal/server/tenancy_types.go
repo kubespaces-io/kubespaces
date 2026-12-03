@@ -186,8 +186,10 @@ func userResponses(users []store.User) []userResponse {
 	return out
 }
 
+// setAdminRequest uses a pointer so an omitted field ({}) is rejected rather
+// than read as a revocation.
 type setAdminRequest struct {
-	IsAdmin bool `json:"isAdmin"`
+	IsAdmin *bool `json:"isAdmin"`
 }
 
 var validOrgRoles = map[string]bool{store.RoleOwner: true, store.RoleAdmin: true, store.RoleMember: true}
