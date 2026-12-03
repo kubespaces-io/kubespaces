@@ -11,8 +11,10 @@ helm install kubespaces charts/kubespaces -n kubespaces --create-namespace \
   --set operator.enabled=true
 ```
 
-Follow the [local quickstart](getting-started/quickstart.md) for portal or CLI
-login, tenant creation, and access through a kubeconfig.
+If KubeSpaces is already installed on your cluster, skip the quickstart's
+cluster creation and installation steps. Start with
+[Create a tenant](getting-started/quickstart.md#3-create-a-tenant), which uses
+`kubectl` and does not require portal or CLI login.
 
 ## What you get
 
