@@ -36,17 +36,18 @@ The OIDC `kubespaces-admin` realm role seeds platform-admin status at first
 sign-in. For returning users, the stored platform-admin flag controls access:
 admins see all tenants, and other users see only their own (matched on token
 `sub`/`email` vs owner). An existing platform admin can grant or revoke stored
-admin status through the admin API (`POST /api/v1/admin/users/{id}/admin`
-with a required `{"isAdmin": true|false}` body; a missing or null field is a
-400). Revoking the last remaining platform admin is refused with 409, so the
-platform can never lose its only admin; an admin may revoke their own status
-while another admin remains. The `/me` response reports the effective
-`kubespaces-admin` role.
+admin status through the admin API. Removing the IdP admin role does not
+revoke an existing platform-admin grant; another platform admin must revoke
+it through the admin API. An admin cannot revoke their own access; to replace
+the sole admin, grant the replacement access first, then have them revoke
+the original grant. The `/me` response reports the effective `kubespaces-admin`
+role.
 
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
 | GET | /healthz | – | 200 `{"status":"ok"}` (no auth) |
 | GET | /api/v1/me | – | `{subject, email, roles}` |
+| POST | /api/v1/admin/users/{id}/admin | `{"isAdmin": true}` or `{"isAdmin": false}` (required) | 200 `{"isAdmin": boolean}`; 403 if caller is not an admin, 409 for self-revocation |
 | GET | /api/v1/tenants | – | `[Tenant]` |
 | POST | /api/v1/tenants | `{name, displayName?, resources?, vcluster?}` | 201 `Tenant` |
 | GET | /api/v1/tenants/{name} | – | `Tenant` |

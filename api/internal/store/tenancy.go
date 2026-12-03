@@ -106,66 +106,57 @@ func (s *Store) GetUserByEmail(ctx context.Context, email string) (*User, error)
 	return scanUser(s.pool.QueryRow(ctx, q, email))
 }
 
-// ErrLastAdmin is returned when a revocation would leave no platform admin.
-// The Keycloak role only bootstraps admin on first login, so with no admin
-// left nobody could grant the role again without editing the database.
-var ErrLastAdmin = errors.New("cannot revoke the last platform admin")
+var (
+	ErrPlatformAdminRequired = errors.New("platform admin access required")
+	ErrCannotRevokeOwnAdmin  = errors.New("cannot revoke your own platform admin access")
+)
 
-// SetUserAdmin toggles a user's admin flag (admin API). Revoking the only
-// remaining admin fails with ErrLastAdmin.
-func (s *Store) SetUserAdmin(ctx context.Context, userID string, admin bool) error {
-	if admin {
-		ct, err := s.pool.Exec(ctx, `UPDATE users SET is_admin = true, updated_at = now() WHERE id = $1`, userID)
+// SetUserAdmin changes a user's platform privilege as a different admin when
+// revoking. The actor is read under the same row locks as the target, so
+// authorization cannot become stale while a privilege change commits.
+func (s *Store) SetUserAdmin(ctx context.Context, actorID, userID string, admin bool) error {
+	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		// Lock both rows in stable ID order. Concurrent cross-revocations
+		// serialize: the loser observes its own revoked role and cannot
+		// remove the remaining admin. Comparing UUIDs in SQL also treats
+		// alternate spellings of the same ID as the same user.
+		rows, err := tx.Query(ctx, `
+			SELECT id = $1::uuid, id = $2::uuid, is_admin
+			FROM users WHERE id IN ($1, $2)
+			ORDER BY id FOR UPDATE`, actorID, userID)
 		if err != nil {
-			return fmt.Errorf("set user admin: %w", err)
+			return fmt.Errorf("lock admin users: %w", err)
 		}
-		if ct.RowsAffected() == 0 {
+		defer rows.Close()
+		var actorAdmin, targetExists, self bool
+		for rows.Next() {
+			var actor, target, isAdmin bool
+			if err := rows.Scan(&actor, &target, &isAdmin); err != nil {
+				return fmt.Errorf("read admin users: %w", err)
+			}
+			actorAdmin = actorAdmin || (actor && isAdmin)
+			targetExists = targetExists || target
+			self = self || (actor && target)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("lock admin users: %w", err)
+		}
+		if !actorAdmin {
+			return ErrPlatformAdminRequired
+		}
+		if !targetExists {
 			return ErrNotFound
 		}
-		return nil
-	}
-
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin: %w", err)
-	}
-	defer tx.Rollback(ctx)
-
-	// Lock every admin row so concurrent revocations serialize: a waiter
-	// re-reads the locked rows and skips any that are no longer admins.
-	rows, err := tx.Query(ctx, `SELECT id = $1 FROM users WHERE is_admin FOR UPDATE`, userID)
-	if err != nil {
-		return fmt.Errorf("lock admins: %w", err)
-	}
-	admins, targetIsAdmin := 0, false
-	for rows.Next() {
-		var isTarget bool
-		if err := rows.Scan(&isTarget); err != nil {
-			rows.Close()
-			return fmt.Errorf("scan admin: %w", err)
+		// Any successful revocation leaves its distinct, locked actor
+		// as an admin. No separate, potentially stale count is needed.
+		if !admin && self {
+			return ErrCannotRevokeOwnAdmin
 		}
-		admins++
-		targetIsAdmin = targetIsAdmin || isTarget
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("lock admins: %w", err)
-	}
-	if targetIsAdmin && admins <= 1 {
-		return ErrLastAdmin
-	}
-
-	ct, err := tx.Exec(ctx, `UPDATE users SET is_admin = false, updated_at = now() WHERE id = $1`, userID)
-	if err != nil {
-		return fmt.Errorf("set user admin: %w", err)
-	}
-	if ct.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit: %w", err)
-	}
-	return nil
+		if _, err := tx.Exec(ctx, `UPDATE users SET is_admin = $2, updated_at = now() WHERE id = $1`, userID, admin); err != nil {
+			return fmt.Errorf("set user admin: %w", err)
+		}
+		return nil
+	})
 }
 
 // ListUsers returns all users (admin API).

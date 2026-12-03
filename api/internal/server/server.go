@@ -30,7 +30,7 @@ type TenancyStore interface {
 	UpsertUser(ctx context.Context, subject, email, displayName string, bootstrapAdmin bool) (*store.User, error)
 	GetUserBySubject(ctx context.Context, subject string) (*store.User, error)
 	GetUserByEmail(ctx context.Context, email string) (*store.User, error)
-	SetUserAdmin(ctx context.Context, userID string, admin bool) error
+	SetUserAdmin(ctx context.Context, actorID, userID string, admin bool) error
 	ListUsers(ctx context.Context) ([]store.User, error)
 
 	CreateOrganization(ctx context.Context, name, description, ownerUserID string) (*store.Organization, error)

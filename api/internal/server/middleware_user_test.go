@@ -32,7 +32,13 @@ func (f *adminTestTenancy) UpsertUser(_ context.Context, subject, email, display
 	return &user, nil
 }
 
-func (f *adminTestTenancy) SetUserAdmin(_ context.Context, id string, admin bool) error {
+func (f *adminTestTenancy) SetUserAdmin(_ context.Context, actorID, id string, admin bool) error {
+	if !f.users[actorID].IsAdmin {
+		return store.ErrPlatformAdminRequired
+	}
+	if actorID == id && !admin {
+		return store.ErrCannotRevokeOwnAdmin
+	}
 	user, exists := f.users[id]
 	if !exists {
 		return store.ErrNotFound
