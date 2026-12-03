@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/kubespaces-io/kubespaces/api/internal/config"
 	"github.com/kubespaces-io/kubespaces/api/internal/k8s"
 	"github.com/kubespaces-io/kubespaces/api/internal/store"
 )
@@ -116,6 +117,15 @@ func securityHeaders(next http.Handler) http.Handler {
 
 // Router builds the chi router with all routes mounted.
 func (s *Server) Router() http.Handler {
+	return s.RouterWithRateLimits(config.DefaultRateLimits())
+}
+
+// RouterWithRateLimits builds the router with explicit rate limits for this API replica.
+func (s *Server) RouterWithRateLimits(cfg config.RateLimits) http.Handler {
+	return s.router(newRateLimiter(cfg))
+}
+
+func (s *Server) router(limits *rateLimiter) http.Handler {
 	r := chi.NewRouter()
 	r.Use(securityHeaders)
 	r.Use(middleware.RequestID)
@@ -127,24 +137,26 @@ func (s *Server) Router() http.Handler {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(s.auth)
+		// Throttle before provisioning so rejected requests never reach the DB.
+		r.Use(limits.middleware)
 		r.Use(s.provisionUser)
 		r.Get("/me", handleMe)
 		r.Route("/tenants", func(r chi.Router) {
 			r.Get("/", s.handleListTenants)
-			r.Post("/", s.handleCreateTenant)
+			r.With(limits.middlewareFor(rateTenantCreate)).Post("/", s.handleCreateTenant)
 			r.Get("/{name}", s.handleGetTenant)
-			r.Delete("/{name}", s.handleDeleteTenant)
+			r.With(limits.middlewareFor(rateTenantDelete)).Delete("/{name}", s.handleDeleteTenant)
 			r.Get("/{name}/kubeconfig", s.handleKubeconfig)
 		})
-		s.mountOrganizations(r)
-		s.mountProjects(r)
+		s.mountOrganizations(r, limits)
+		s.mountProjects(r, limits)
 		s.mountAdmin(r)
 	})
 	return r
 }
 
 // mountOrganizations mounts the organization + org-membership routes.
-func (s *Server) mountOrganizations(r chi.Router) {
+func (s *Server) mountOrganizations(r chi.Router, limits *rateLimiter) {
 	r.Route("/organizations", func(r chi.Router) {
 		r.Get("/", s.handleListOrgs)
 		r.Post("/", s.handleCreateOrg)
@@ -169,7 +181,7 @@ func (s *Server) mountOrganizations(r chi.Router) {
 			r.Get("/projects", s.handleListOrgProjects)
 			r.Post("/projects", s.handleCreateProject)
 			r.Get("/invitations", s.handleListOrgInvitations)
-			r.Post("/invitations", s.handleCreateOrgInvitation)
+			r.With(limits.middlewareFor(rateInvitation)).Post("/invitations", s.handleCreateOrgInvitation)
 		})
 	})
 }
@@ -183,7 +195,7 @@ func (s *Server) mountAdmin(r chi.Router) {
 }
 
 // mountProjects mounts the project + project-membership routes.
-func (s *Server) mountProjects(r chi.Router) {
+func (s *Server) mountProjects(r chi.Router, limits *rateLimiter) {
 	r.Route("/projects", func(r chi.Router) {
 		r.Get("/", s.handleListProjects)
 		r.Route("/invitations", func(r chi.Router) {
@@ -202,7 +214,7 @@ func (s *Server) mountProjects(r chi.Router) {
 			r.Delete("/users/{user_id}", s.handleRemoveProjectMember)
 			r.Patch("/users/{user_id}/role", s.handleUpdateProjectMemberRole)
 			r.Get("/invitations", s.handleListProjectInvitations)
-			r.Post("/invitations", s.handleCreateProjectInvitation)
+			r.With(limits.middlewareFor(rateInvitation)).Post("/invitations", s.handleCreateProjectInvitation)
 		})
 	})
 }
