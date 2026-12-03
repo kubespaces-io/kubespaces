@@ -35,6 +35,14 @@ This document is short on ceremony and explicit about expectations.
 - New Go code follows the shape around it: small files, early returns,
   explicit error handling, no naked globals.
 
+### Checking Go coverage
+
+Open a CI workflow run to see statement coverage totals for the API, operator,
+and CLI in its Summary. Each run also has a `go-coverage-<component>` artifact
+with the raw Go coverage profile and a per-function text report. Compare the
+PR run with a recent main-branch run; coverage is reported, not used as a
+minimum merge threshold.
+
 ## AI-assisted contributions
 
 This project was bootstrapped with heavy AI assistance, and we're not going

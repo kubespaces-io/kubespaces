@@ -1,10 +1,3 @@
-{{- $mode := .Values.deploymentMode -}}
-{{- if not (has $mode (list "evaluation" "production")) -}}
-{{- fail "deploymentMode must be evaluation or production" -}}
-{{- end -}}
-{{- if and (eq $mode "production") .Values.keycloak.enabled -}}
-{{- fail "deploymentMode=production requires keycloak.enabled=false; configure your external identity provider with oidc.issuerUrl and oidc.clientId" -}}
-{{- end -}}
 {{- if .Values.keycloak.enabled }}
 {{- if not .Values.keycloak.existingSecret }}
 apiVersion: v1

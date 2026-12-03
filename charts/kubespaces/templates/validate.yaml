@@ -1,0 +1,11 @@
+{{- /* Releases upgraded with --reuse-values can predate deploymentMode. */ -}}
+{{- $mode := .Values.deploymentMode -}}
+{{- if eq $mode nil -}}
+{{- $mode = "evaluation" -}}
+{{- end -}}
+{{- if not (has $mode (list "evaluation" "production")) -}}
+{{- fail "deploymentMode must be evaluation or production" -}}
+{{- end -}}
+{{- if and (eq $mode "production") .Values.keycloak.enabled -}}
+{{- fail "deploymentMode=production requires keycloak.enabled=false; configure your external identity provider with oidc.issuerUrl and oidc.clientId" -}}
+{{- end -}}

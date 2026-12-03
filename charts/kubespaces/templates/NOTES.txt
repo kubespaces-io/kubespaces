@@ -57,6 +57,17 @@ With an ingress or Gateway that fronts /auth, set oidc.issuerUrl to that public
 URL instead — no extra port-forward needed.
 {{- end }}
 
+{{- $net := .Values.networking | default dict }}
+{{- $ta := .Values.operator.tenantApi | default dict }}
+{{- if not (default $net.domain $ta.domain) }}
+
+No tenant API domain is configured, so tenant kubeconfigs point at
+https://localhost:8443. Forward a tenant's API server to that exact port
+before using its kubeconfig:
+
+  kubectl port-forward -n kubespaces-tenant-<tenant> svc/<tenant> 8443:443
+{{- end }}
+
 Next steps: create your first tenant from the portal, or with the kubespaces CLI:
 
   brew install kubespaces-io/tap/kubespaces
