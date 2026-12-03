@@ -60,7 +60,7 @@ postgresql:
   enabled: true
   image:
     repository: postgres
-    tag: "18"
+    tag: "18.7"
   database: kubespaces
   username: kubespaces
   # Password handling: leave empty to auto-generate a Secret on first install
@@ -94,7 +94,7 @@ keycloak:
   enabled: true
   image:
     repository: quay.io/keycloak/keycloak
-    tag: "26.7"
+    tag: "26.8.2"
   # Bootstrap admin credentials (dev/all-in-one profile only).
   adminUser: admin
   adminPassword: ""    # empty = auto-generated Secret, key "admin-password"
