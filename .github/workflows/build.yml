@@ -58,6 +58,9 @@ jobs:
           cache-to: type=gha,scope=${{ matrix.component }},mode=max
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # Keep the existing signature format consumable by Cosign 2.
+          cosign-release: v2.6.6
 
       - name: Sign image (cosign keyless)
         env:
@@ -82,6 +85,9 @@ jobs:
         with:
           version: v4.3.2
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # Keep the existing signature format consumable by Cosign 2.
+          cosign-release: v2.6.6
 
       # Authenticate the Docker config (~/.docker/config.json), which BOTH
       # `helm push` and `cosign` read — `helm registry login` only writes

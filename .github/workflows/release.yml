@@ -23,6 +23,9 @@ jobs:
           go-version-file: cli/go.mod
           cache-dependency-path: cli/go.sum
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # Keep the existing signature format consumable by Cosign 2.
+          cosign-release: v2.6.6
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
