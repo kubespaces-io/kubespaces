@@ -8,7 +8,8 @@ conflated.
 
 **No domain, no load balancer, no public IP.**
 
-- `helm install kubespaces` → port-forward the portal.
+- Install with `--set operator.enabled=true`, then port-forward the portal.
+  See the [local quickstart](getting-started/quickstart.md).
 - Tenant API access via `kubectl port-forward` to the vCluster service
   (kubeconfig from the Secret, server rewritten to localhost).
 - TLS: vCluster's own self-signed certs. Keycloak in dev mode.
