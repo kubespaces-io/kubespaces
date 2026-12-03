@@ -1,6 +1,10 @@
 # Default values: fully self-contained all-in-one install.
 # Production: disable built-in postgresql/keycloak and point at external services.
 
+# Production mode requires an externally managed identity provider. The default
+# keeps the bundled Keycloak available for local evaluation.
+deploymentMode: evaluation  # evaluation or production
+
 nameOverride: ""
 fullnameOverride: ""
 
@@ -33,6 +37,12 @@ api:
     tenantCreatesPerMinute: 3    # POST /api/v1/tenants (Helm install)
     tenantDeletesPerMinute: 3    # DELETE /api/v1/tenants/{name}
     invitationsPerHour: 20       # org + project invitations combined
+  # Optional host-namespace quota defaults for newly API-created tenants.
+  # Empty fields impose no default; configured quotas must also cover vCluster overhead.
+  tenantResourceDefaults:
+    cpu: ""
+    memory: ""
+    storage: ""
   # Extra environment variables merged into the container (name/value pairs).
   extraEnv: []
 
@@ -44,10 +54,12 @@ frontend:
   # (key "auth-secret") to bring your own.
   authSecret: ""
   existingSecret: ""
-  # Canonical browser-facing base URL of the portal, e.g.
-  # https://kubespaces.example.com — used for OAuth redirect callbacks. Leave
-  # empty to let Auth.js infer it from the request host (works behind a single
-  # ingress/gateway that fronts the portal).
+  # Exact browser-facing portal origin, e.g. https://kubespaces.example.com.
+  # If empty, use the chart Ingress host (HTTPS with ingress.tls) and/or the
+  # chart HTTPRoute host (HTTPS assumed; the Gateway listener is external).
+  # Set explicitly for custom/unmanaged routing, HTTP-only Gateways, or
+  # nonstandard ports. Without a configured origin or chart route, bundled
+  # Keycloak registers only the localhost evaluation ports 3000 and 8080.
   publicUrl: ""
   image:
     repository: ghcr.io/kubespaces-io/frontend

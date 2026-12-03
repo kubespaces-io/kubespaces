@@ -94,15 +94,16 @@ type Middleware func(http.Handler) http.Handler
 
 // Server holds handler dependencies.
 type Server struct {
-	store   TenantStore
-	tenancy TenancyStore
-	cluster TenantCluster
-	auth    Middleware
+	store                  TenantStore
+	tenancy                TenancyStore
+	cluster                TenantCluster
+	auth                   Middleware
+	tenantResourceDefaults config.TenantResourceDefaults
 }
 
 // New builds a Server.
-func New(st TenantStore, tenancy TenancyStore, cluster TenantCluster, auth Middleware) *Server {
-	return &Server{store: st, tenancy: tenancy, cluster: cluster, auth: auth}
+func New(st TenantStore, tenancy TenancyStore, cluster TenantCluster, auth Middleware, defaults config.TenantResourceDefaults) *Server {
+	return &Server{store: st, tenancy: tenancy, cluster: cluster, auth: auth, tenantResourceDefaults: defaults}
 }
 
 // securityHeaders protects JSON responses and prevents caching kubeconfigs.

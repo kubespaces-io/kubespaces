@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,12 +11,14 @@ import (
 	"time"
 
 	"github.com/kubespaces-io/kubespaces/api/internal/auth"
+	"github.com/kubespaces-io/kubespaces/api/internal/config"
 	"github.com/kubespaces-io/kubespaces/api/internal/k8s"
 	"github.com/kubespaces-io/kubespaces/api/internal/store"
 )
 
 var (
-	adminClaims = &auth.Claims{
+	testTenantDefaults = config.TenantResourceDefaults{CPU: "3", Memory: "6Gi", Storage: "15Gi"}
+	adminClaims        = &auth.Claims{
 		Subject: "admin-sub",
 		Email:   "admin@example.com",
 		Roles:   []string{auth.RoleAdmin},
@@ -39,7 +42,7 @@ func seedTenant(fs *fakeStore, fc *fakeCluster, name, owner, phase string) {
 
 func doRequest(t *testing.T, claims *auth.Claims, fs *fakeStore, fc *fakeCluster, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	srv := New(fs, newAdminTestTenancy(), fc, fakeAuth(claims))
+	srv := New(fs, newAdminTestTenancy(), fc, fakeAuth(claims), config.TenantResourceDefaults{})
 	var reader *strings.Reader
 	if body == "" {
 		reader = strings.NewReader("")
@@ -369,7 +372,7 @@ func TestHealthzNoAuth(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 		})
 	}
-	srv := New(newFakeStore(), nil, newFakeCluster(), reject)
+	srv := New(newFakeStore(), nil, newFakeCluster(), reject, config.TenantResourceDefaults{})
 
 	// Act
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
@@ -379,5 +382,78 @@ func TestHealthzNoAuth(t *testing.T) {
 	// Assert
 	if rec.Code != http.StatusOK {
 		t.Fatalf("healthz status = %d, want 200", rec.Code)
+	}
+}
+
+func TestCreateTenantResourceDefaults(t *testing.T) {
+	tests := []struct {
+		name      string
+		resources string
+		defaults  config.TenantResourceDefaults
+		want      TenantResources
+	}{
+		{"no defaults omitted", "", config.TenantResourceDefaults{}, TenantResources{}},
+		{"no defaults null", `,"resources":null`, config.TenantResourceDefaults{}, TenantResources{}},
+		{"no defaults empty", `,"resources":{}`, config.TenantResourceDefaults{}, TenantResources{}},
+		{"no defaults explicit", `,"resources":{"storage":"20Gi"}`, config.TenantResourceDefaults{}, TenantResources{Storage: "20Gi"}},
+		{"storage default only", "", config.TenantResourceDefaults{Storage: "15Gi"}, TenantResources{Storage: "15Gi"}},
+		{"omitted", "", testTenantDefaults, TenantResources{CPU: "3", Memory: "6Gi", Storage: "15Gi"}},
+		{"null", `,"resources":null`, testTenantDefaults, TenantResources{CPU: "3", Memory: "6Gi", Storage: "15Gi"}},
+		{"empty object", `,"resources":{}`, testTenantDefaults, TenantResources{CPU: "3", Memory: "6Gi", Storage: "15Gi"}},
+		{"partial", `,"resources":{"cpu":"500m","storage":""}`, testTenantDefaults, TenantResources{CPU: "500m", Memory: "6Gi", Storage: "15Gi"}},
+		{"explicit", `,"resources":{"cpu":"4","memory":"8Gi","storage":"20Gi"}`, testTenantDefaults, TenantResources{CPU: "4", Memory: "8Gi", Storage: "20Gi"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs, fc := newFakeStore(), newFakeCluster()
+			srv := New(fs, newAdminTestTenancy(), fc, fakeAuth(memberClaims), tt.defaults)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/tenants", strings.NewReader(`{"name":"team-defaults"`+tt.resources+`}`))
+			rec := httptest.NewRecorder()
+			srv.Router().ServeHTTP(rec, req)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("status = %d, want 201; body %s", rec.Code, rec.Body.String())
+			}
+			var resp TenantResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			if resp.Resources != tt.want {
+				t.Errorf("response resources = %+v, want %+v", resp.Resources, tt.want)
+			}
+			record, ok := fs.tenants["team-defaults"]
+			if !ok {
+				t.Fatal("tenant record not persisted")
+			}
+			if got := resourcesFromSpec(&record); got != tt.want {
+				t.Errorf("stored resources = %+v, want %+v", got, tt.want)
+			}
+			if fc.createdSpec == nil {
+				t.Fatal("tenant CR was not created")
+			}
+			cr := fc.createdSpec.Resources
+			wantCR := map[string]string{}
+			setIfNotEmpty(wantCR, "cpu", tt.want.CPU)
+			setIfNotEmpty(wantCR, "memory", tt.want.Memory)
+			setIfNotEmpty(wantCR, "storage", tt.want.Storage)
+			if !maps.Equal(cr, wantCR) {
+				t.Errorf("CR resources = %+v, want %+v", cr, tt.want)
+			}
+		})
+	}
+}
+
+func TestCreateTenantRejectsInvalidResourceBeforeWriting(t *testing.T) {
+	for _, resource := range []string{`"cpu":"0"`, `"memory":"invalid"`, `"storage":"-1Gi"`} {
+		t.Run(resource, func(t *testing.T) {
+			fs, fc := newFakeStore(), newFakeCluster()
+			rec := doRequest(t, memberClaims, fs, fc, http.MethodPost, "/api/v1/tenants",
+				`{"name":"team-defaults","resources":{`+resource+`}}`)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body %s", rec.Code, rec.Body.String())
+			}
+			if len(fs.tenants) != 0 || fc.createdSpec != nil {
+				t.Fatal("invalid tenant was written")
+			}
+		})
 	}
 }

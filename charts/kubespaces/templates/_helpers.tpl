@@ -82,6 +82,64 @@ http://{{ include "kubespaces.fullname" . }}-keycloak:{{ .Values.keycloak.servic
 {{- end -}}
 {{- end -}}
 
+{{/* Route origins are shared by the realm, Auth.js, and installation notes.
+The chart does not own the Gateway listener, so assume HTTPS unless
+frontend.publicUrl overrides it. */}}
+{{- define "kubespaces.frontend.exposureOrigins" -}}
+{{- $origins := list -}}
+{{- if .Values.ingress.enabled -}}
+{{- $scheme := ternary "https" "http" (not (empty .Values.ingress.tls)) -}}
+{{- $origins = append $origins (printf "%s://%s" $scheme .Values.ingress.host) -}}
+{{- end -}}
+{{- if .Values.gatewayApi.enabled -}}
+{{- $origins = append $origins (printf "https://%s" .Values.gatewayApi.host) -}}
+{{- end -}}
+{{- $origins | uniq | toJson -}}
+{{- end -}}
+
+{{/* Keep request-based Auth.js host selection for local evaluation or two
+different exposed origins unless the operator chooses a canonical URL. */}}
+{{- define "kubespaces.frontend.publicUrl" -}}
+{{- if .Values.frontend.publicUrl -}}
+{{- trimSuffix "/" .Values.frontend.publicUrl -}}
+{{- else -}}
+{{- $exposures := include "kubespaces.frontend.exposureOrigins" . | fromJsonArray -}}
+{{- if eq (len $exposures) 1 -}}
+{{- first $exposures -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Exact browser origins for the bundled Keycloak portal client.
+Wildcard hosts need an explicit publicUrl; aliases are not trusted. */}}
+{{- define "kubespaces.oidc.portalOrigins" -}}
+{{- $candidates := list -}}
+{{- if .Values.frontend.enabled -}}
+{{- if .Values.frontend.publicUrl -}}
+{{- $candidates = list (include "kubespaces.frontend.publicUrl" .) -}}
+{{- else -}}
+{{- $candidates = include "kubespaces.frontend.exposureOrigins" . | fromJsonArray -}}
+{{- if not $candidates -}}
+{{- $candidates = list "http://localhost:3000" "http://localhost:8080" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $origins := list -}}
+{{- range $candidates -}}
+{{- $origin := lower (trimSuffix "/" .) -}}
+{{- if not (regexMatch `^https?://([a-z0-9._-]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?$` $origin) -}}
+{{- fail "the bundled Keycloak requires an exact portal HTTP(S) origin (set frontend.publicUrl without a path, query, credentials, or wildcard)" -}}
+{{- end -}}
+{{- if hasPrefix "https://" $origin -}}
+{{- $origin = trimSuffix ":443" $origin -}}
+{{- else -}}
+{{- $origin = trimSuffix ":80" $origin -}}
+{{- end -}}
+{{- $origins = append $origins $origin -}}
+{{- end -}}
+{{- $origins | uniq | toJson -}}
+{{- end -}}
+
 {{/* ---------- Secret auto-generation ----------
 Generate-once pattern: reuse the existing Secret value on upgrade so
 auto-generated passwords are stable across helm upgrades. */}}

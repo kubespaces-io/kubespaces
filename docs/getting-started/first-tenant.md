@@ -17,6 +17,7 @@ regardless of which one you used.
 
     kubespaces tenant kubeconfig team-atlas --merge
     kubectl config use-context team-atlas
+    # For Tier 1, start the host-context port-forward described below first.
     kubectl get nodes
     ```
 
@@ -61,13 +62,22 @@ Inside the tenant you are cluster-admin. On the host you own exactly one
 namespace, capped by the quota — that asymmetry is the entire point.
 
 !!! note "Without exposure (Tier 1)"
-    With no tenant API domain configured, the downloaded kubeconfig points at
-    `https://localhost:8443` — the vCluster's default export. Forward the
-    tenant's API server to exactly that port before using it:
+    Tenant API exposure is enabled only when the operator has a domain, a
+    Gateway name, and a Gateway namespace. Otherwise, the default exported
+    kubeconfig points at `https://localhost:8443`.
+
+    Forward the tenant API server from the **host cluster** where you installed
+    KubeSpaces. Use that host context explicitly, particularly if you already
+    switched to the tenant context. To find the name, run
+    `kubectl config get-contexts`.
 
     ```bash
-    kubectl port-forward -n kubespaces-tenant-team-atlas svc/team-atlas 8443:443
+    kubectl --context "<host-context>" -n kubespaces-tenant-team-atlas \
+      port-forward svc/team-atlas 8443:443
     ```
+
+    Keep the forward running while you use the tenant kubeconfig in a second
+    terminal. If you set `spec.targetNamespace`, use that namespace instead.
 
 ## Day-2
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/kubespaces-io/kubespaces/api/internal/auth"
+	"github.com/kubespaces-io/kubespaces/api/internal/config"
 	"github.com/kubespaces-io/kubespaces/api/internal/store"
 )
 
@@ -68,7 +69,7 @@ func TestEffectivePlatformAdminAuthorization(t *testing.T) {
 	request := func(claims *auth.Claims, method, path, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		w := httptest.NewRecorder()
-		srv := New(tenants, users, cluster, fakeAuth(claims))
+		srv := New(tenants, users, cluster, fakeAuth(claims), config.TenantResourceDefaults{})
 		srv.Router().ServeHTTP(w, httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body)))
 		if w.Code != status {
 			t.Fatalf("%s %s: got status %d, want %d, body %s", method, path, w.Code, status, w.Body.String())

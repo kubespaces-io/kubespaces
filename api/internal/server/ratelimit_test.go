@@ -82,7 +82,7 @@ func TestRouterRateLimitsAuthenticatedReads(t *testing.T) {
 			next.ServeHTTP(w, r.WithContext(auth.WithClaims(r.Context(), &auth.Claims{Subject: subject})))
 		})
 	}
-	s := New(nil, newAdminTestTenancy(), nil, authenticate)
+	s := New(nil, newAdminTestTenancy(), nil, authenticate, config.TenantResourceDefaults{})
 	limits := newRateLimiter(config.RateLimits{ReadsPerMinute: 1})
 	now := time.Now()
 	limits.now = func() time.Time { return now }
@@ -119,7 +119,7 @@ func TestRouterHasSeparateTenantMutationBudgets(t *testing.T) {
 	limits := config.DefaultRateLimits()
 	limits.TenantCreatesPerMinute = 1
 	limits.TenantDeletesPerMinute = 1
-	s := New(fs, newAdminTestTenancy(), fc, fakeAuth(memberClaims))
+	s := New(fs, newAdminTestTenancy(), fc, fakeAuth(memberClaims), config.TenantResourceDefaults{})
 	router := s.RouterWithRateLimits(limits)
 	for i, tc := range []struct {
 		method, path, body string
