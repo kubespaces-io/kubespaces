@@ -1,4 +1,9 @@
 {{- if .Values.keycloak.enabled }}
+{{- $origins := include "kubespaces.oidc.portalOrigins" . | fromJsonArray }}
+{{- $redirects := list }}
+{{- range $origins }}
+{{- $redirects = append $redirects (printf "%s/api/auth/callback/keycloak" .) }}
+{{- end }}
 # Minimal realm bootstrap: the "kubespaces" realm with a public OIDC client for
 # the frontend (PKCE) that the API validates tokens against. Extend as the
 # backend/frontend refactor firms up the auth contract (roles, groups, scopes).
@@ -28,14 +33,14 @@ data:
           "enabled": true,
           "publicClient": true,
           "protocol": "openid-connect",
-          "standardFlowEnabled": true,
+          "standardFlowEnabled": {{ .Values.frontend.enabled }},
           "directAccessGrantsEnabled": false,
           "attributes": {
             "pkce.code.challenge.method": "S256",
             "oauth2.device.authorization.grant.enabled": "true"
           },
-          "redirectUris": ["*"],
-          "webOrigins": ["+"]
+          "redirectUris": {{ $redirects | toJson }},
+          "webOrigins": {{ $origins | toJson }}
         }
       ]
     }

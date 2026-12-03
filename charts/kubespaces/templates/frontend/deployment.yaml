@@ -63,9 +63,8 @@ spec:
               value: {{ include "kubespaces.oidc.issuerUrl" . | quote }}
             - name: AUTH_KEYCLOAK_ID
               value: {{ .Values.oidc.clientId | quote }}
-            {{- with .Values.frontend.publicUrl }}
-            # Canonical browser-facing base URL, used for OAuth callback URLs.
-            # When empty, Auth.js infers it from the request (trustHost).
+            {{- with include "kubespaces.frontend.publicUrl" . }}
+            # Canonical browser-facing URL; matches bundled realm callbacks.
             - name: AUTH_URL
               value: {{ . | quote }}
             {{- end }}

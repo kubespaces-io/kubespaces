@@ -115,6 +115,8 @@ jobs:
       - run: helm lint charts/kubespaces
       - run: helm lint charts/kubespaces -f examples/values-production.yaml
       - run: helm template kubespaces charts/kubespaces --set operator.enabled=true > /dev/null
+      - name: Verify bundled Keycloak registers exact portal callbacks
+        run: python3 scripts/test-keycloak-realm.py -v
       - name: Verify the API startup probe covers sequential startup
         run: |
           helm template kubespaces charts/kubespaces --show-only templates/api/deployment.yaml |
