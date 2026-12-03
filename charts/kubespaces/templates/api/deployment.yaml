@@ -47,6 +47,14 @@ spec:
             {{- with .Values.api.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+          # Covers the API's OIDC discovery window (3m) so a slow-starting
+          # Keycloak delays startup instead of tripping the liveness probe.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 40
           readinessProbe:
             httpGet:
               path: /healthz
