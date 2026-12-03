@@ -1,10 +1,9 @@
-{{- /* Releases upgraded with --reuse-values can predate deploymentMode. */ -}}
-{{- $mode := .Values.deploymentMode -}}
-{{- if eq $mode nil -}}
-{{- $mode = "evaluation" -}}
-{{- end -}}
+{{- /* Releases upgraded with --reuse-values can predate deploymentMode: the
+previous chart's defaults have no such key. Unset or empty means evaluation,
+the behaviour before the key existed. */ -}}
+{{- $mode := .Values.deploymentMode | default "evaluation" | toString -}}
 {{- if not (has $mode (list "evaluation" "production")) -}}
-{{- fail "deploymentMode must be evaluation or production" -}}
+{{- fail (printf "deploymentMode must be evaluation or production, got %q" $mode) -}}
 {{- end -}}
 {{- if and (eq $mode "production") .Values.keycloak.enabled -}}
 {{- fail "deploymentMode=production requires keycloak.enabled=false; configure your external identity provider with oidc.issuerUrl and oidc.clientId" -}}
