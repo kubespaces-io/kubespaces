@@ -44,17 +44,38 @@ spec:
               value: {{ include "kubespaces.oidc.issuerUrl" . | quote }}
             - name: KUBESPACES_OIDC_CLIENT_ID
               value: {{ .Values.oidc.clientId | quote }}
-            {{- with .Values.api.rateLimits }}
-            - name: KUBESPACES_API_READS_PER_MINUTE
-              value: {{ .readsPerMinute | toString | quote }}
-            - name: KUBESPACES_API_MUTATIONS_PER_MINUTE
-              value: {{ .mutationsPerMinute | toString | quote }}
-            - name: KUBESPACES_API_TENANT_CREATES_PER_MINUTE
-              value: {{ .tenantCreatesPerMinute | toString | quote }}
-            - name: KUBESPACES_API_TENANT_DELETES_PER_MINUTE
-              value: {{ .tenantDeletesPerMinute | toString | quote }}
-            - name: KUBESPACES_API_INVITATIONS_PER_HOUR
-              value: {{ .invitationsPerHour | toString | quote }}
+            {{- /*
+              api.rateLimits keys map to KUBESPACES_API_* variables. Unset or
+              null keys are omitted (the API default applies), 0 is rendered
+              as "0" (disables that budget), and an entry in api.extraEnv with
+              the same name wins: the chart then emits only the extraEnv one.
+            */}}
+            {{- $extraEnvNames := list }}
+            {{- range .Values.api.extraEnv }}
+            {{- $extraEnvNames = append $extraEnvNames .name }}
+            {{- end }}
+            {{- $rateLimits := .Values.api.rateLimits | default dict }}
+            {{- $rateLimitEnv := list
+                  (list "readsPerMinute" "KUBESPACES_API_READS_PER_MINUTE")
+                  (list "mutationsPerMinute" "KUBESPACES_API_MUTATIONS_PER_MINUTE")
+                  (list "tenantCreatesPerMinute" "KUBESPACES_API_TENANT_CREATES_PER_MINUTE")
+                  (list "tenantDeletesPerMinute" "KUBESPACES_API_TENANT_DELETES_PER_MINUTE")
+                  (list "invitationsPerHour" "KUBESPACES_API_INVITATIONS_PER_HOUR") }}
+            {{- range $rateLimitEnv }}
+            {{- $key := index . 0 }}
+            {{- $name := index . 1 }}
+            {{- $value := "" }}
+            {{- if hasKey $rateLimits $key }}
+            {{- $value = index $rateLimits $key }}
+            {{- end }}
+            {{- if and (not (kindIs "invalid" $value)) (ne (toString $value) "") (not (has $name $extraEnvNames)) }}
+            - name: {{ $name }}
+              {{- if kindIs "string" $value }}
+              value: {{ $value | quote }}
+              {{- else }}
+              value: {{ int64 $value | toString | quote }}
+              {{- end }}
+            {{- end }}
             {{- end }}
             {{- with .Values.api.extraEnv }}
             {{- toYaml . | nindent 12 }}

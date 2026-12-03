@@ -66,6 +66,13 @@ external policy for quotas that must apply across replicas. Each replica
 tracks at most 8,192 active subjects, expires idle entries, and uses a shared
 limited overflow budget while the table is full.
 
+The Helm chart sets these from `api.rateLimits` (`readsPerMinute`,
+`mutationsPerMinute`, `tenantCreatesPerMinute`, `tenantDeletesPerMinute`,
+`invitationsPerHour`). A key set to `null` is not rendered, so the API default
+above applies; `0` is rendered as `"0"` and disables that budget. If
+`api.extraEnv` already sets one of these variables, that entry takes precedence
+and the chart renders only it, so existing overrides keep working on upgrade.
+
 ## Test
 
 ```sh
