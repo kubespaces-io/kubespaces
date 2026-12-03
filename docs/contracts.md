@@ -65,7 +65,7 @@ Errors: `{"error": "<message>"}` with 400/401/403/404/409/500.
 | KUBESPACES_OIDC_ISSUER_URL | OIDC issuer (discovery) |
 | KUBESPACES_OIDC_CLIENT_ID | expected audience/azp (`kubespaces`) |
 | KUBESPACES_LISTEN_ADDR | default `:8080` |
-| KUBESPACES_TENANT_DEFAULT_CPU / MEMORY / STORAGE | Positive quota defaults for API-created tenants; `2` / `4Gi` / `10Gi` |
+| KUBESPACES_TENANT_DEFAULT_CPU / MEMORY / STORAGE | Optional positive host-namespace quota defaults for API-created tenants; empty by default, and quotas include vCluster overhead |
 
 In-cluster kubeconfig is implicit (ServiceAccount).
 

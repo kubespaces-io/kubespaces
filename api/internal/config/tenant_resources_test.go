@@ -7,10 +7,17 @@ func TestLoadTenantResourceDefaults(t *testing.T) {
 	t.Setenv(tenantDefaultMemoryEnv, "")
 	t.Setenv(tenantDefaultStorageEnv, "")
 
-	want := TenantResourceDefaults{CPU: "2", Memory: "4Gi", Storage: "10Gi"}
+	want := TenantResourceDefaults{}
 	got, err := loadTenantResourceDefaults()
 	if err != nil || got != want {
 		t.Fatalf("defaults = %+v, %v; want %+v", got, err, want)
+	}
+
+	t.Setenv(tenantDefaultStorageEnv, "25Gi")
+	want = TenantResourceDefaults{Storage: "25Gi"}
+	got, err = loadTenantResourceDefaults()
+	if err != nil || got != want {
+		t.Fatalf("partial defaults = %+v, %v; want %+v", got, err, want)
 	}
 
 	t.Setenv(tenantDefaultCPUEnv, "750m")
