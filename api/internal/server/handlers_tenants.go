@@ -14,8 +14,6 @@ import (
 	"github.com/kubespaces-io/kubespaces/api/internal/store"
 )
 
-const maxRequestBody = 1 << 20 // 1 MiB
-
 func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.FromContext(r.Context())
 	if !ok {
@@ -61,10 +59,7 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req createTenantRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	if err := ValidateTenantName(req.Name); err != nil {

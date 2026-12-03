@@ -104,9 +104,20 @@ func New(st TenantStore, tenancy TenancyStore, cluster TenantCluster, auth Middl
 	return &Server{store: st, tenancy: tenancy, cluster: cluster, auth: auth}
 }
 
+// securityHeaders protects JSON responses and prevents caching kubeconfigs.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
 // Router builds the chi router with all routes mounted.
 func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
+	r.Use(securityHeaders)
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
