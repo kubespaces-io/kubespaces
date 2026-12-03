@@ -22,7 +22,11 @@ func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	records, err := s.listRecordsFor(r, claims)
+	user, ok := caller(w, r)
+	if !ok {
+		return
+	}
+	records, err := s.listRecordsFor(r, claims, user)
 	if err != nil {
 		respondInternal(w, "list tenants", err)
 		return
@@ -45,8 +49,8 @@ func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, responses)
 }
 
-func (s *Server) listRecordsFor(r *http.Request, claims *auth.Claims) ([]store.TenantRecord, error) {
-	if claims.IsAdmin() {
+func (s *Server) listRecordsFor(r *http.Request, claims *auth.Claims, user *store.User) ([]store.TenantRecord, error) {
+	if user.IsAdmin {
 		return s.store.ListTenants(r.Context())
 	}
 	return s.store.ListTenantsByOwner(r.Context(), claims.Identity())
@@ -237,6 +241,10 @@ func (s *Server) authorizedTenant(w http.ResponseWriter, r *http.Request) (*stor
 		respondError(w, http.StatusUnauthorized, "missing authentication")
 		return nil, nil, true
 	}
+	user, ok := caller(w, r)
+	if !ok {
+		return nil, nil, true
+	}
 	name := chi.URLParam(r, "name")
 	if err := ValidateTenantName(name); err != nil {
 		respondError(w, http.StatusBadRequest, err.Error())
@@ -252,7 +260,7 @@ func (s *Server) authorizedTenant(w http.ResponseWriter, r *http.Request) (*stor
 		respondInternal(w, "get tenant record", err)
 		return nil, nil, true
 	}
-	if !claims.IsAdmin() && record.Owner != claims.Identity() {
+	if !user.IsAdmin && record.Owner != claims.Identity() {
 		respondError(w, http.StatusNotFound, "tenant not found")
 		return nil, nil, true
 	}

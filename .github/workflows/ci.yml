@@ -115,6 +115,23 @@ jobs:
       - run: helm lint charts/kubespaces
       - run: helm lint charts/kubespaces -f examples/values-production.yaml
       - run: helm template kubespaces charts/kubespaces --set operator.enabled=true > /dev/null
+      - name: Verify the API startup probe covers sequential startup
+        run: |
+          helm template kubespaces charts/kubespaces --show-only templates/api/deployment.yaml |
+            awk '
+              $1 == "startupProbe:" { in_probe = 1; next }
+              $1 == "readinessProbe:" { in_probe = 0 }
+              in_probe && $1 == "periodSeconds:" { period = $2 }
+              in_probe && $1 == "failureThreshold:" { failures = $2 }
+              END {
+                # First probe may run immediately. Budget at least 30s for
+                # DB init, 180s for OIDC, and 20s for HTTP startup/slack.
+                budget = (failures - 1) * period
+                if (budget < 230) {
+                  printf "API startup probe allows only %ds; need at least 230s\n", budget
+                  exit 1
+                }
+              }'
       - name: Verify the kind demo includes tenant provisioning
         run: |
           helm lint charts/kubespaces -f examples/values-kind.yaml
@@ -122,3 +139,27 @@ jobs:
             --show-only templates/operator/crd.yaml | grep -Fx 'kind: CustomResourceDefinition'
           helm template kubespaces charts/kubespaces -f examples/values-kind.yaml \
             --show-only templates/operator/deployment.yaml | grep -Fx 'kind: Deployment'
+      - name: Verify deployment mode and legacy values
+        run: |
+          helm template kubespaces charts/kubespaces --set deploymentMode=null \
+            --show-only templates/keycloak/statefulset.yaml | grep -Fx 'kind: StatefulSet'
+          helm template kubespaces charts/kubespaces --set deploymentMode= \
+            --show-only templates/keycloak/statefulset.yaml | grep -Fx 'kind: StatefulSet'
+          # helm upgrade --reuse-values renders with the previous chart's defaults.
+          git show HEAD:charts/kubespaces/values.yaml | sed '/^deploymentMode:/d' > /tmp/legacy-values.yaml
+          helm template kubespaces charts/kubespaces -f /tmp/legacy-values.yaml --set deploymentMode=null > /dev/null
+          if output=$(helm template kubespaces charts/kubespaces --set deploymentMode=prod 2>&1); then
+            echo "Unknown deploymentMode must be rejected"
+            exit 1
+          fi
+          grep -F 'deploymentMode must be evaluation or production, got "prod"' <<< "$output"
+          if output=$(helm template kubespaces charts/kubespaces -f examples/values-production.yaml --set keycloak.enabled=true 2>&1); then
+            echo "Production profile must not accept bundled Keycloak"
+            exit 1
+          fi
+          grep -F 'deploymentMode=production requires keycloak.enabled=false' <<< "$output"
+          if output=$(helm template kubespaces charts/kubespaces --set deploymentMode=production 2>&1); then
+            echo "Production must not accept bundled Keycloak"
+            exit 1
+          fi
+          grep -F 'deploymentMode=production requires keycloak.enabled=false' <<< "$output"

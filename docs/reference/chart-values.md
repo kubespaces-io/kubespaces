@@ -37,6 +37,8 @@ existing tenants or CRs created directly with Kubernetes.
 ## Data & identity
 
 ```yaml
+deploymentMode: evaluation  # production rejects bundled Keycloak
+
 postgresql:
   enabled: true           # built-in StatefulSet, official postgres image
   persistence: {enabled: true, size: 8Gi, storageClass: ""}
@@ -47,9 +49,19 @@ keycloak:
 # production: enabled: false + oidc issuer/clientID of your IdP
 ```
 
-The bundled Keycloak runs `start-dev` and exists for evaluation — bringing
-your own OIDC issuer is a values change, not a migration: the API and
-portal speak generic OIDC.
+The bundled Keycloak runs `start-dev` for local evaluation only. It uses
+HTTP inside the cluster and stores identity data on the container filesystem;
+replacing the pod can lose users, realm changes, and sessions. Do not expose it
+publicly, even through a TLS-terminating Ingress or Gateway.
+
+For production, use [the production values example](https://github.com/kubespaces-io/kubespaces/blob/main/examples/values-production.yaml)
+or set `deploymentMode: production`, `keycloak.enabled: false`, and an external
+issuer and client under `oidc`. Production mode rejects the bundled IdP; it
+does not configure, migrate or validate an external IdP. Prepare the external
+OIDC client and migrate any existing identities you need before switching.
+If you operate Keycloak yourself, follow the upstream
+[production configuration guide](https://www.keycloak.org/server/configuration-production)
+for persistent storage, TLS, and a production hostname.
 
 ## Exposure of the control plane itself
 
