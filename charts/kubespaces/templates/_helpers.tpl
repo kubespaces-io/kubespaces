@@ -82,6 +82,33 @@ http://{{ include "kubespaces.fullname" . }}-keycloak:{{ .Values.keycloak.servic
 {{- end -}}
 {{- end -}}
 
+{{/* Exact browser origins for the bundled Keycloak portal client. External
+realms are configured by their owners. A wildcard ingress needs an explicit
+publicUrl; host aliases are not automatically trusted. */}}
+{{- define "kubespaces.oidc.portalOrigins" -}}
+{{- if not .Values.frontend.enabled -}}
+{{- list | toJson -}}
+{{- else if or .Values.frontend.publicUrl .Values.ingress.enabled -}}
+{{- $origin := .Values.frontend.publicUrl -}}
+{{- if not $origin -}}
+{{- $scheme := ternary "https" "http" (not (empty .Values.ingress.tls)) -}}
+{{- $origin = printf "%s://%s" $scheme .Values.ingress.host -}}
+{{- end -}}
+{{- $origin = lower (trimSuffix "/" $origin) -}}
+{{- if not (regexMatch `^https?://([a-z0-9._-]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?$` $origin) -}}
+{{- fail "the bundled Keycloak requires an exact portal HTTP(S) origin (set frontend.publicUrl without a path, query, credentials, or wildcard)" -}}
+{{- end -}}
+{{- if hasPrefix "https://" $origin -}}
+{{- $origin = trimSuffix ":443" $origin -}}
+{{- else -}}
+{{- $origin = trimSuffix ":80" $origin -}}
+{{- end -}}
+{{- list $origin | toJson -}}
+{{- else -}}
+{{- list "http://localhost:3000" "http://localhost:8080" | toJson -}}
+{{- end -}}
+{{- end -}}
+
 {{/* ---------- Secret auto-generation ----------
 Generate-once pattern: reuse the existing Secret value on upgrade so
 auto-generated passwords are stable across helm upgrades. */}}

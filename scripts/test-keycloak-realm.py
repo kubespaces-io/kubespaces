@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Verify the bundled Keycloak client using only Helm and Python stdlib."""
+
+import json
+from pathlib import Path
+import subprocess
+import unittest
+
+
+REPO = Path(__file__).resolve().parents[1]
+CHART = REPO / "charts/kubespaces"
+CALLBACK_PATH = "/api/auth/callback/keycloak"
+
+
+def render(*values, realm_only=True):
+    command = ["helm", "template", "demo", str(CHART)]
+    if realm_only:
+        command += ["--show-only", "templates/keycloak/realm-configmap.yaml"]
+    for value in values:
+        command += ["--set-string", value] if value.startswith("frontend.publicUrl=") else ["--set", value]
+    return subprocess.run(command, text=True, capture_output=True, check=False)
+
+
+class RealmTest(unittest.TestCase):
+    def assert_client(self, origins, *values):
+        rendered = render(*values)
+        self.assertEqual(rendered.returncode, 0, rendered.stderr)
+        realm = json.loads(rendered.stdout.split("kubespaces-realm.json: |", 1)[1])
+        client = realm["clients"][0]
+        self.assertEqual(client["redirectUris"], [origin + CALLBACK_PATH for origin in origins])
+        self.assertEqual(client["webOrigins"], origins)
+        self.assertEqual(client["standardFlowEnabled"], bool(origins))
+        self.assertTrue(client["publicClient"])
+        self.assertFalse(client["directAccessGrantsEnabled"])
+        self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
+        self.assertEqual(client["attributes"]["oauth2.device.authorization.grant.enabled"], "true")
+
+    def test_evaluation_origins(self):
+        self.assert_client(["http://localhost:3000", "http://localhost:8080"])
+
+    def test_ingress_origins(self):
+        self.assert_client(["http://portal.example.test"], "ingress.enabled=true", "ingress.host=portal.example.test")
+        self.assert_client(
+            ["https://portal.example.test"],
+            "ingress.enabled=true", "ingress.host=portal.example.test", "ingress.tls[0].secretName=portal-tls",
+        )
+
+    def test_explicit_origin_takes_precedence(self):
+        self.assert_client(
+            ["https://portal.example.test:8443"],
+            "frontend.publicUrl=https://portal.example.test:8443/",
+            "ingress.enabled=true", "ingress.host=other.example.test",
+        )
+
+    def test_default_https_port_is_omitted(self):
+        self.assert_client(["https://portal.example.test"], "frontend.publicUrl=https://portal.example.test:443/")
+
+    def test_headless_keeps_device_flow(self):
+        self.assert_client([], "frontend.enabled=false")
+
+    def test_external_realm_is_not_rendered(self):
+        rendered = render("keycloak.enabled=false", "oidc.issuerUrl=https://id.example.test", realm_only=False)
+        self.assertEqual(rendered.returncode, 0, rendered.stderr)
+        self.assertNotIn("kubespaces-realm.json:", rendered.stdout)
+
+    def test_origin_requires_exact_http_url(self):
+        invalid_cases = (
+            ("frontend.publicUrl=https://*.example.test",),
+            ("frontend.publicUrl=https://portal.example.test/path",),
+            ("frontend.publicUrl=https://portal.example.test?query",),
+            ("frontend.publicUrl=https://user@portal.example.test",),
+            ("frontend.publicUrl=ftp://portal.example.test",),
+            ("ingress.enabled=true", "ingress.host=*.example.test"),
+        )
+        for values in invalid_cases:
+            with self.subTest(values=values):
+                rendered = render(*values)
+                self.assertNotEqual(rendered.returncode, 0)
+                self.assertIn("requires an exact portal HTTP(S) origin", rendered.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

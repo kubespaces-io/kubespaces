@@ -42,6 +42,28 @@ Verify the chart signature before installing — see
 There are **no Bitnami subcharts** — the built-ins are minimal StatefulSets
 on official images, designed to be swapped out, not scaled up.
 
+### Portal redirects and existing realms
+
+The bundled Keycloak realm registers only the exact Auth.js callback
+`<portal-origin>/api/auth/callback/keycloak` and corresponding web origin.
+Set `frontend.publicUrl` to the canonical HTTP(S) origin for a portal behind a
+Gateway, a custom load balancer, or a nonstandard port. Otherwise the chart
+uses its Ingress host (HTTPS when Ingress TLS is configured), or the local
+evaluation origins `http://localhost:3000` and `http://localhost:8080`.
+Use the registered origin in your browser. The CLI's device authorization
+grant does not require a portal callback and remains available without the
+frontend.
+
+An upgrade changes the bootstrap manifest, not an already imported realm.
+[Keycloak skips startup import for an existing realm](https://www.keycloak.org/server/importExport).
+In the Keycloak admin console, edit the client configured by
+`oidc.clientId`. Replace old wildcard **Valid redirect URIs** and implicit
+**Web origins** with the exact callback URI(s) and portal origin(s) you use.
+Keep the client public, PKCE set to S256, and the device grant enabled if
+you use the CLI. Do not delete the realm to apply this change. If
+`keycloak.enabled=false`, make the equivalent client changes in your external
+identity provider; Helm does not manage that realm.
+
 ## Profiles
 
 The `examples/` directory ships three values profiles:

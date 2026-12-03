@@ -35,7 +35,9 @@ frontend:
   # Canonical browser-facing base URL of the portal, e.g.
   # https://kubespaces.example.com — used for OAuth redirect callbacks. Leave
   # empty to let Auth.js infer it from the request host (works behind a single
-  # ingress/gateway that fronts the portal).
+  # ingress/gateway that fronts the portal). With bundled Keycloak, this must
+  # be an exact HTTP(S) origin; the default evaluation origins are localhost
+  # ports 3000 and 8080, or the configured chart ingress host when enabled.
   publicUrl: ""
   image:
     repository: ghcr.io/kubespaces-io/frontend
