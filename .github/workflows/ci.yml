@@ -139,3 +139,27 @@ jobs:
             --show-only templates/operator/crd.yaml | grep -Fx 'kind: CustomResourceDefinition'
           helm template kubespaces charts/kubespaces -f examples/values-kind.yaml \
             --show-only templates/operator/deployment.yaml | grep -Fx 'kind: Deployment'
+      - name: Verify deployment mode and legacy values
+        run: |
+          helm template kubespaces charts/kubespaces --set deploymentMode=null \
+            --show-only templates/keycloak/statefulset.yaml | grep -Fx 'kind: StatefulSet'
+          helm template kubespaces charts/kubespaces --set deploymentMode= \
+            --show-only templates/keycloak/statefulset.yaml | grep -Fx 'kind: StatefulSet'
+          # helm upgrade --reuse-values renders with the previous chart's defaults.
+          git show HEAD:charts/kubespaces/values.yaml | sed '/^deploymentMode:/d' > /tmp/legacy-values.yaml
+          helm template kubespaces charts/kubespaces -f /tmp/legacy-values.yaml --set deploymentMode=null > /dev/null
+          if output=$(helm template kubespaces charts/kubespaces --set deploymentMode=prod 2>&1); then
+            echo "Unknown deploymentMode must be rejected"
+            exit 1
+          fi
+          grep -F 'deploymentMode must be evaluation or production, got "prod"' <<< "$output"
+          if output=$(helm template kubespaces charts/kubespaces -f examples/values-production.yaml --set keycloak.enabled=true 2>&1); then
+            echo "Production profile must not accept bundled Keycloak"
+            exit 1
+          fi
+          grep -F 'deploymentMode=production requires keycloak.enabled=false' <<< "$output"
+          if output=$(helm template kubespaces charts/kubespaces --set deploymentMode=production 2>&1); then
+            echo "Production must not accept bundled Keycloak"
+            exit 1
+          fi
+          grep -F 'deploymentMode=production requires keycloak.enabled=false' <<< "$output"

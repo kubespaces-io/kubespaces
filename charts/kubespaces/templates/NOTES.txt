@@ -22,6 +22,15 @@ No ingress configured. Access the portal via port-forward:
 {{- end }}
 
 {{ if .Values.keycloak.enabled -}}
+WARNING: Bundled Keycloak is for local evaluation only. Do not expose it
+publicly or use it for production. It uses development mode, serves HTTP
+inside the cluster, and stores realm/user data on the container filesystem.
+Replacing the pod can lose accounts, configuration, and sessions.
+
+For production, use deploymentMode=production, set keycloak.enabled=false,
+and configure your own provider with oidc.issuerUrl and oidc.clientId.
+Migrate any identities you need before disabling the bundled instance.
+
 Keycloak admin credentials:
 
   user:     {{ .Values.keycloak.adminUser }}
