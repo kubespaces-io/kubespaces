@@ -50,8 +50,14 @@ uses in-cluster config when deployed, falling back to `~/.kube/config` locally.
 go test ./...
 ```
 
-The store integration test is skipped unless `KUBESPACES_TEST_DB_DSN` is set
-(pgx keyword/value DSN pointing at a throwaway database).
+The store integration tests (including concurrent admin revocation) are
+skipped unless `KUBESPACES_TEST_DB_DSN` points at a throwaway PostgreSQL
+database. To run them explicitly:
+
+```sh
+KUBESPACES_TEST_DB_DSN='postgres://postgres:postgres@localhost:5432/kubespaces_test?sslmode=disable' \
+  go test ./internal/store -run Integration -count=1
+```
 
 ## Build image
 

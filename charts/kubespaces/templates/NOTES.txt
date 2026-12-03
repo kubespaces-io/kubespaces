@@ -12,6 +12,7 @@ Components:
 
 {{- $portalURL := include "kubespaces.frontend.publicUrl" . }}
 {{- $exposures := include "kubespaces.frontend.exposureOrigins" . | fromJsonArray }}
+
 {{ if $exposures -}}
 Open the portal:
   {{- if $portalURL }}
@@ -31,6 +32,15 @@ No chart Ingress or HTTPRoute configured. For local access, port-forward the por
 {{- end }}
 
 {{ if .Values.keycloak.enabled -}}
+WARNING: Bundled Keycloak is for local evaluation only. Do not expose it
+publicly or use it for production. It uses development mode, serves HTTP
+inside the cluster, and stores realm/user data on the container filesystem.
+Replacing the pod can lose accounts, configuration, and sessions.
+
+For production, use deploymentMode=production, set keycloak.enabled=false,
+and configure your own provider with oidc.issuerUrl and oidc.clientId.
+Migrate any identities you need before disabling the bundled instance.
+
 Keycloak admin credentials:
 
   user:     {{ .Values.keycloak.adminUser }}
@@ -72,15 +82,18 @@ URL instead — no extra port-forward needed.
 {{- end }}
 {{- end }}
 
-{{- $net := .Values.networking | default dict }}
-{{- $ta := .Values.operator.tenantApi | default dict }}
-{{- if not (default $net.domain $ta.domain) }}
+{{- $tenantApi := include "kubespaces.tenantApi.config" . | fromYaml }}
+{{- /* Match NetworkingConfig.Enabled: domain, Gateway name, and Gateway namespace. */}}
+{{- if and .Values.operator.enabled (not (and $tenantApi.domain $tenantApi.gatewayName $tenantApi.gatewayNamespace)) }}
 
-No tenant API domain is configured, so tenant kubeconfigs point at
-https://localhost:8443. Forward a tenant's API server to that exact port
-before using its kubeconfig:
+Tenant API exposure requires a domain plus a Gateway name and namespace.
+Without that configuration, tenant kubeconfigs point at https://localhost:8443.
+Forward the tenant's API server to that exact port before using its kubeconfig.
+Use the context for the host cluster where you installed this release:
 
-  kubectl port-forward -n kubespaces-tenant-<tenant> svc/<tenant> 8443:443
+  kubectl --context "<host-context>" -n "kubespaces-tenant-<tenant>" port-forward "svc/<tenant>" 8443:443
+
+Replace the namespace if the Tenant uses a custom targetNamespace.
 {{- end }}
 
 Next steps: create your first tenant from the portal, or with the kubespaces CLI:
