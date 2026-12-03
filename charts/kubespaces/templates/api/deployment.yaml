@@ -44,6 +44,18 @@ spec:
               value: {{ include "kubespaces.oidc.issuerUrl" . | quote }}
             - name: KUBESPACES_OIDC_CLIENT_ID
               value: {{ .Values.oidc.clientId | quote }}
+            {{- with .Values.api.rateLimits }}
+            - name: KUBESPACES_API_READS_PER_MINUTE
+              value: {{ .readsPerMinute | toString | quote }}
+            - name: KUBESPACES_API_MUTATIONS_PER_MINUTE
+              value: {{ .mutationsPerMinute | toString | quote }}
+            - name: KUBESPACES_API_TENANT_CREATES_PER_MINUTE
+              value: {{ .tenantCreatesPerMinute | toString | quote }}
+            - name: KUBESPACES_API_TENANT_DELETES_PER_MINUTE
+              value: {{ .tenantDeletesPerMinute | toString | quote }}
+            - name: KUBESPACES_API_INVITATIONS_PER_HOUR
+              value: {{ .invitationsPerHour | toString | quote }}
+            {{- end }}
             {{- with .Values.api.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

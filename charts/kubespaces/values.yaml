@@ -21,6 +21,15 @@ api:
       memory: 128Mi
     limits:
       memory: 512Mi
+  # Per-user (OIDC subject) request budgets, enforced in memory by each API
+  # replica; with N replicas a user can get up to N times these. 0 disables a
+  # budget. Exceeding one returns 429 with Retry-After.
+  rateLimits:
+    readsPerMinute: 300          # GET/HEAD/OPTIONS under /api/v1
+    mutationsPerMinute: 60       # all other methods under /api/v1
+    tenantCreatesPerMinute: 3    # POST /api/v1/tenants (Helm install)
+    tenantDeletesPerMinute: 3    # DELETE /api/v1/tenants/{name}
+    invitationsPerHour: 20       # org + project invitations combined
   # Extra environment variables merged into the container (name/value pairs).
   extraEnv: []
 
