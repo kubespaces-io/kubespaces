@@ -19,7 +19,19 @@ jobs:
           cache-dependency-path: api/go.sum
       - run: go build ./...
       - run: go vet ./...
-      - run: go test ./... -count=1
+      - name: Test with coverage
+        run: go test ./... -count=1 -covermode=atomic -coverprofile="$RUNNER_TEMP/coverage.out"
+      - name: Summarize coverage
+        run: |
+          go tool cover -func="$RUNNER_TEMP/coverage.out" > "$RUNNER_TEMP/coverage.txt"
+          printf '### api Go coverage\n\n`%s`\n' "$(awk '/^total:/ { print $NF }' "$RUNNER_TEMP/coverage.txt")" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-coverage-api
+          path: |
+            ${{ runner.temp }}/coverage.out
+            ${{ runner.temp }}/coverage.txt
+          if-no-files-found: error
 
   operator:
     runs-on: ubuntu-latest
@@ -34,7 +46,19 @@ jobs:
           cache-dependency-path: operator/go.sum
       - run: go build ./...
       - run: go vet ./...
-      - run: go test ./... -race -count=1
+      - name: Test with coverage
+        run: go test ./... -race -count=1 -covermode=atomic -coverprofile="$RUNNER_TEMP/coverage.out"
+      - name: Summarize coverage
+        run: |
+          go tool cover -func="$RUNNER_TEMP/coverage.out" > "$RUNNER_TEMP/coverage.txt"
+          printf '### operator Go coverage\n\n`%s`\n' "$(awk '/^total:/ { print $NF }' "$RUNNER_TEMP/coverage.txt")" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-coverage-operator
+          path: |
+            ${{ runner.temp }}/coverage.out
+            ${{ runner.temp }}/coverage.txt
+          if-no-files-found: error
       - name: Verify generated manifests are up to date
         run: |
           make manifests generate
@@ -53,7 +77,19 @@ jobs:
           cache-dependency-path: cli/go.sum
       - run: go build ./...
       - run: go vet ./...
-      - run: go test ./... -count=1
+      - name: Test with coverage
+        run: go test ./... -count=1 -covermode=atomic -coverprofile="$RUNNER_TEMP/coverage.out"
+      - name: Summarize coverage
+        run: |
+          go tool cover -func="$RUNNER_TEMP/coverage.out" > "$RUNNER_TEMP/coverage.txt"
+          printf '### cli Go coverage\n\n`%s`\n' "$(awk '/^total:/ { print $NF }' "$RUNNER_TEMP/coverage.txt")" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-coverage-cli
+          path: |
+            ${{ runner.temp }}/coverage.out
+            ${{ runner.temp }}/coverage.txt
+          if-no-files-found: error
 
   frontend:
     runs-on: ubuntu-latest
