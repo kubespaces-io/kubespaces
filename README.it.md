@@ -73,17 +73,19 @@ insieme i binari della CLI (goreleaser) e le immagini `api`/`operator`/`frontend
 
 ```bash
 helm install kubespaces charts/kubespaces \
-  --namespace kubespaces --create-namespace
+  --namespace kubespaces --create-namespace \
+  --set operator.enabled=true
 ```
 
-L'installazione predefinita è completamente autonoma: API + frontend +
+L'installazione di prova include l'operator e la CRD dei Tenant, l'API, il frontend,
 PostgreSQL (immagine ufficiale `postgres`) + Keycloak (immagine ufficiale,
 modalità dev, realm importato automaticamente). Per la produzione, passa a un
 Postgres esterno, un provider OIDC esterno e un ingress reale — vedi
 `examples/values-production.yaml`.
 
-**Test di accettazione (che fa da gate a ogni release):** cluster kind nuovo →
-`helm install kubespaces` → tenant funzionante + kubeconfig in meno di 10 minuti.
+La [guida rapida](docs/getting-started/quickstart.md) mostra come creare un tenant e
+usare il suo kubeconfig. Il [workflow E2E su kind](.github/workflows/e2e.yml) verifica
+il ciclo di vita del tenant tramite l'operator, senza testare l'accesso al portale.
 
 ## Ciclo di sviluppo
 
@@ -91,7 +93,7 @@ Postgres esterno, un provider OIDC esterno e un ingress reale — vedi
 make lint        # helm lint
 make template    # rendering dei manifest in locale
 make kind-up     # cluster kind locale
-make install     # installa/aggiorna il chart nel context corrente
+make kind-install # installa la demo nel cluster kind
 ```
 
 ## Note di progettazione
