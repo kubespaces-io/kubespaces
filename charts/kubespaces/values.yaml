@@ -25,6 +25,12 @@ api:
       memory: 128Mi
     limits:
       memory: 512Mi
+  # Optional host-namespace quota defaults for newly API-created tenants.
+  # Empty fields impose no default; configured quotas must also cover vCluster overhead.
+  tenantResourceDefaults:
+    cpu: ""
+    memory: ""
+    storage: ""
   # Extra environment variables merged into the container (name/value pairs).
   extraEnv: []
 
