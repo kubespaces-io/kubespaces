@@ -1,0 +1,37 @@
+name: Published quickstart
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/published-quickstart.yml"
+      - "scripts/test-published-quickstart.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quickstart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: kubespaces
+          version: v0.33.0
+          kubectl_version: v1.37.3
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+      - name: Run the public quickstart on fresh kind
+        run: bash scripts/test-published-quickstart.sh
+      - name: Show public install diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl get tenants || true
+          kubectl get events -A --sort-by=.lastTimestamp || true

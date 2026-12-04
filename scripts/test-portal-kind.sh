@@ -7,7 +7,8 @@ set -euo pipefail
 cluster=$1
 export KUBECONFIG=${2:?Use an isolated kubeconfig for the disposable cluster}
 [[ $(kubectl config current-context) == "kind-$cluster" ]]
-[[ -z $(kubectl get namespace kubespaces --ignore-not-found -o name) ]]
+existing_namespace=$(kubectl get namespace kubespaces --ignore-not-found -o name)
+[[ -z $existing_namespace ]]
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 umask 077
 export SMOKE_DIR
