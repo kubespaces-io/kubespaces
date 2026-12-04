@@ -25,6 +25,18 @@ api:
       memory: 128Mi
     limits:
       memory: 512Mi
+  # Per-user (OIDC subject) request budgets, enforced in memory by each API
+  # replica; with N replicas a user can get up to N times these. 0 disables a
+  # budget. Exceeding one returns 429 with Retry-After. Each key renders one
+  # KUBESPACES_API_* env var; a key set to null (or removed) is omitted so the
+  # API default applies. If api.extraEnv sets the same variable name, the
+  # extraEnv entry wins and the chart does not render its own.
+  rateLimits:
+    readsPerMinute: 300          # GET/HEAD/OPTIONS under /api/v1
+    mutationsPerMinute: 60       # all other methods under /api/v1
+    tenantCreatesPerMinute: 3    # POST /api/v1/tenants (Helm install)
+    tenantDeletesPerMinute: 3    # DELETE /api/v1/tenants/{name}
+    invitationsPerHour: 20       # org + project invitations combined
   # Optional host-namespace quota defaults for newly API-created tenants.
   # Empty fields impose no default; configured quotas must also cover vCluster overhead.
   tenantResourceDefaults:
@@ -74,7 +86,7 @@ postgresql:
   enabled: true
   image:
     repository: postgres
-    tag: "18"
+    tag: "18.7"
   database: kubespaces
   username: kubespaces
   # Password handling: leave empty to auto-generate a Secret on first install
@@ -108,7 +120,7 @@ keycloak:
   enabled: true
   image:
     repository: quay.io/keycloak/keycloak
-    tag: "26.7"
+    tag: "26.8.2"
   # Bootstrap admin credentials (dev/all-in-one profile only).
   adminUser: admin
   adminPassword: ""    # empty = auto-generated Secret, key "admin-password"
@@ -200,6 +212,11 @@ operator:
   # mirror, pinned version baked into the operator release).
   vclusterChartRef: ""      # e.g. oci://ghcr.io/kubespaces-io/charts/vcluster
   vclusterChartVersion: ""  # e.g. 0.35.2
+  # Opt-in: audit or baseline Pod Security and same-namespace ingress.
+  # Install targeted gateway ingress policies before enabling on exposed tenants.
+  tenantIsolation:
+    podSecurity: ""  # "", audit, baseline
+    ingress: false
   # Tenant API exposure: the operator creates a per-tenant TLSRoute (SNI
   # passthrough) + ReferenceGrant on this Gateway and exposes each tenant's
   # API server at <tenant>.api.<domain>. Requires a Gateway with a TLS

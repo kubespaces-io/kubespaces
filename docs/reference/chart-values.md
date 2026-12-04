@@ -80,6 +80,18 @@ gatewayApi:               # or: ride an existing Gateway as an HTTPRoute
   gateway: {name: kubespaces-apps, namespace: kubespaces-system, sectionName: ""}
 ```
 
+## Tenant namespace isolation
+
+```yaml
+operator:
+  tenantIsolation:
+    podSecurity: ""  # "", audit, or baseline
+    ingress: false   # opt in to same-namespace ingress only
+```
+
+Both controls are opt-in. Egress is unchanged. See the [isolation guide](../guides/tenant-isolation.md)
+for host prerequisites, Gateway policies, rollout and rollback.
+
 ## Tenant exposure (networking)
 
 The top-level `networking.*` block is the recommended, DRY home for the shared

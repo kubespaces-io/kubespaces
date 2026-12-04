@@ -68,9 +68,12 @@ kubectl --kubeconfig demo.kubeconfig --server https://localhost:8443 \
   --insecure-skip-tls-verify get namespaces
 ```
 
-You are now cluster-admin *inside* the tenant: create namespaces, install
-CRDs, break things — the host cluster and other tenants never notice. The
-quota you set caps the tenant's total footprint on the host.
+You are now cluster-admin *inside* the tenant: try creating namespaces and
+installing CRDs against its own Kubernetes API, with separate RBAC from the
+host. Tenants still share the host cluster and its resources. The quota caps
+configured resources in the tenant's host namespace; it is not a security
+boundary. Use this evaluation setup only with trusted users and workloads.
+See [Security architecture and roadmap](../security.md) for current limits.
 
 ## 5. The portal (optional)
 

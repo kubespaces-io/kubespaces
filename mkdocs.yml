@@ -63,6 +63,7 @@ nav:
       - Production gateway stack: guides/gateway-stack.md
       - Using the CLI: guides/cli.md
       - Exposing apps: guides/expose-apps.md
+      - Tenant namespace isolation: guides/tenant-isolation.md
   - Reference:
       - Tenant CRD: reference/tenant-crd.md
       - Chart values: reference/chart-values.md

@@ -45,6 +45,35 @@ uses in-cluster config when deployed, falling back to `~/.kube/config` locally.
 | KUBESPACES_OIDC_CLIENT_ID | yes | – | Expected audience/azp (`kubespaces`) |
 | KUBESPACES_LISTEN_ADDR | no | :8080 | HTTP listen address |
 
+## API rate limits
+
+Authenticated requests are limited by verified OIDC subject, per API replica.
+The token buckets refill continuously and start with the listed burst capacity.
+Tenant creation, tenant deletion, and invitations each have a separate budget
+in addition to the general mutation budget. Organization and project invitation
+creation share one invitation budget. `/healthz` is not limited.
+
+| Environment variable | Default | Scope |
+|----------|---------|---------|
+| `KUBESPACES_API_READS_PER_MINUTE` | 300 | Authenticated reads, including polling |
+| `KUBESPACES_API_MUTATIONS_PER_MINUTE` | 60 | All authenticated mutations |
+| `KUBESPACES_API_TENANT_CREATES_PER_MINUTE` | 3 | Tenant creation |
+| `KUBESPACES_API_TENANT_DELETES_PER_MINUTE` | 3 | Tenant deletion |
+| `KUBESPACES_API_INVITATIONS_PER_HOUR` | 20 | Invitations |
+
+Set a budget to `0` to disable just that budget. An over-limit request receives
+HTTP 429 and a `Retry-After` header in seconds. Limits are per process; use an
+external policy for quotas that must apply across replicas. Each replica
+tracks at most 8,192 active subjects, expires idle entries, and uses a shared
+limited overflow budget while the table is full.
+
+The Helm chart sets these from `api.rateLimits` (`readsPerMinute`,
+`mutationsPerMinute`, `tenantCreatesPerMinute`, `tenantDeletesPerMinute`,
+`invitationsPerHour`). A key set to `null` is not rendered, so the API default
+above applies; `0` is rendered as `"0"` and disables that budget. If
+`api.extraEnv` already sets one of these variables, that entry takes precedence
+and the chart renders only it, so existing overrides keep working on upgrade.
+
 ## Test
 
 ```sh

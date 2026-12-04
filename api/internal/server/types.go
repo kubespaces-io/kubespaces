@@ -16,25 +16,29 @@ type TenantResources struct {
 	Storage string `json:"storage,omitempty"`
 }
 
-// TenantVCluster mirrors the CRD spec.vcluster options block.
-type TenantVCluster struct {
+// rejectedTenantVCluster recognizes the old vcluster JSON shape so we can
+// give clients an explicit authorization error for host-only settings.
+type rejectedTenantVCluster struct {
 	Version           string         `json:"version,omitempty"`
 	KubernetesVersion string         `json:"kubernetesVersion,omitempty"`
 	ValuesOverrides   map[string]any `json:"valuesOverrides,omitempty"`
 }
 
+func (cfg rejectedTenantVCluster) hasOverrides() bool {
+	return cfg.Version != "" || cfg.KubernetesVersion != "" || len(cfg.ValuesOverrides) != 0
+}
+
 // createTenantRequest is the POST /tenants body.
 type createTenantRequest struct {
-	Name        string           `json:"name"`
-	DisplayName string           `json:"displayName"`
-	Resources   *TenantResources `json:"resources"`
-	VCluster    *TenantVCluster  `json:"vcluster"`
+	Name        string                  `json:"name"`
+	DisplayName string                  `json:"displayName"`
+	Resources   *TenantResources        `json:"resources"`
+	VCluster    *rejectedTenantVCluster `json:"vcluster"`
 }
 
 // tenantSpec is what gets persisted in the tenants.spec JSONB column.
 type tenantSpec struct {
 	Resources *TenantResources `json:"resources,omitempty"`
-	VCluster  *TenantVCluster  `json:"vcluster,omitempty"`
 }
 
 // TenantResponse is the Tenant JSON shape from the contract.

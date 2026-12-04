@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"os"
 
-	"helm.sh/helm/v3/pkg/action"
-	"helm.sh/helm/v3/pkg/chart"
-	"helm.sh/helm/v3/pkg/chart/loader"
-	"helm.sh/helm/v3/pkg/chartutil"
-	"helm.sh/helm/v3/pkg/cli"
-	"helm.sh/helm/v3/pkg/registry"
-	"helm.sh/helm/v3/pkg/storage/driver"
+	"github.com/go-logr/logr"
+	"helm.sh/helm/v4/pkg/action"
+	"helm.sh/helm/v4/pkg/chart"
+	"helm.sh/helm/v4/pkg/chart/common/util"
+	"helm.sh/helm/v4/pkg/chart/loader"
+	"helm.sh/helm/v4/pkg/cli"
+	"helm.sh/helm/v4/pkg/kube"
+	"helm.sh/helm/v4/pkg/registry"
+	"helm.sh/helm/v4/pkg/release"
+	"helm.sh/helm/v4/pkg/storage/driver"
 	"k8s.io/client-go/rest"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
@@ -69,12 +72,10 @@ func NewHelmProvisioner(cfg *rest.Config) *HelmProvisioner {
 }
 
 func (p *HelmProvisioner) actionConfig(ctx context.Context, namespace string) (*action.Configuration, error) {
-	log := logf.FromContext(ctx).WithName("helm")
-	cfg := new(action.Configuration)
+	logger := logf.FromContext(ctx).WithName("helm").V(1)
+	cfg := action.NewConfiguration(action.ConfigurationSetLogger(logr.ToSlogHandler(logger)))
 	getter := &restClientGetter{restConfig: p.restConfig, namespace: namespace}
-	if err := cfg.Init(getter, namespace, "secret", func(format string, v ...any) {
-		log.V(1).Info(fmt.Sprintf(format, v...))
-	}); err != nil {
+	if err := cfg.Init(getter, namespace, "secret"); err != nil {
 		return nil, fmt.Errorf("initializing helm action configuration: %w", err)
 	}
 	registryClient, err := registry.NewClient()
@@ -107,7 +108,10 @@ func (p *HelmProvisioner) Install(ctx context.Context, req Request) error {
 		install.ReleaseName = req.ReleaseName
 		install.Namespace = req.Namespace
 		install.CreateNamespace = false
-		install.Wait = false
+		// Readiness is reconciled asynchronously by the operator. Helm still
+		// waits on hooks, and retains Helm 3's client-side apply behavior.
+		install.WaitStrategy = kube.HookOnlyStrategy
+		install.ServerSideApply = false
 		p.applyChartSource(&install.ChartPathOptions, req.ChartVersion)
 
 		ch, err := p.locateChart(&install.ChartPathOptions)
@@ -122,7 +126,8 @@ func (p *HelmProvisioner) Install(ctx context.Context, req Request) error {
 
 	upgrade := action.NewUpgrade(cfg)
 	upgrade.Namespace = req.Namespace
-	upgrade.Wait = false
+	upgrade.WaitStrategy = kube.HookOnlyStrategy
+	upgrade.ServerSideApply = "false"
 	upgrade.MaxHistory = 5
 	p.applyChartSource(&upgrade.ChartPathOptions, req.ChartVersion)
 
@@ -144,7 +149,7 @@ func (p *HelmProvisioner) Uninstall(ctx context.Context, releaseName, namespace 
 	}
 	uninstall := action.NewUninstall(cfg)
 	uninstall.IgnoreNotFound = true
-	uninstall.Wait = false
+	uninstall.WaitStrategy = kube.HookOnlyStrategy
 	if _, err := uninstall.Run(releaseName); err != nil {
 		return fmt.Errorf("uninstalling vcluster release %q: %w", releaseName, err)
 	}
@@ -165,7 +170,11 @@ func (p *HelmProvisioner) Status(ctx context.Context, releaseName, namespace str
 		}
 		return "", fmt.Errorf("getting status of release %q: %w", releaseName, err)
 	}
-	return rel.Info.Status.String(), nil
+	access, err := release.NewAccessor(rel)
+	if err != nil {
+		return "", fmt.Errorf("reading status of release %q: %w", releaseName, err)
+	}
+	return access.Status(), nil
 }
 
 // applyChartSource sets version (tenant override wins over the pinned default)
@@ -190,7 +199,7 @@ func (p *HelmProvisioner) chartLocation() string {
 	return ChartName
 }
 
-func (p *HelmProvisioner) locateChart(opts *action.ChartPathOptions) (*chart.Chart, error) {
+func (p *HelmProvisioner) locateChart(opts *action.ChartPathOptions) (chart.Charter, error) {
 	location := p.chartLocation()
 	chartPath, err := opts.LocateChart(location, p.settings)
 	if err != nil {
@@ -278,5 +287,5 @@ func buildValues(req Request) map[string]any {
 	if len(req.ValuesOverrides) == 0 {
 		return base
 	}
-	return chartutil.CoalesceTables(req.ValuesOverrides, base)
+	return util.CoalesceTables(req.ValuesOverrides, base)
 }

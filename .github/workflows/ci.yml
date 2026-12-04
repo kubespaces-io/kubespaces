@@ -12,8 +12,8 @@ jobs:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: api/go.mod
           cache-dependency-path: api/go.sum
@@ -39,8 +39,8 @@ jobs:
       run:
         working-directory: operator
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: operator/go.mod
           cache-dependency-path: operator/go.sum
@@ -70,8 +70,8 @@ jobs:
       run:
         working-directory: cli
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: cli/go.mod
           cache-dependency-path: cli/go.sum
@@ -97,21 +97,23 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 26.14.0
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
+      - run: npm ci --strict-peer-deps
       - run: npm run lint
       - run: npm run build
 
   chart:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: azure/setup-helm@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
       - run: helm lint charts/kubespaces
       - run: helm lint charts/kubespaces -f examples/values-production.yaml
       - run: helm template kubespaces charts/kubespaces --set operator.enabled=true > /dev/null
@@ -141,6 +143,34 @@ jobs:
             --show-only templates/operator/crd.yaml | grep -Fx 'kind: CustomResourceDefinition'
           helm template kubespaces charts/kubespaces -f examples/values-kind.yaml \
             --show-only templates/operator/deployment.yaml | grep -Fx 'kind: Deployment'
+      - name: Verify API rate-limit env rendering
+        run: |
+          render() {
+            helm template kubespaces charts/kubespaces --show-only templates/api/deployment.yaml "$@"
+          }
+          # null omits the variable so the API default applies (no "<nil>").
+          out=$(render --set api.rateLimits.mutationsPerMinute=null)
+          if grep -F -e '<nil>' -e 'KUBESPACES_API_MUTATIONS_PER_MINUTE' <<<"$out"; then exit 1; fi
+          grep -F 'KUBESPACES_API_READS_PER_MINUTE' <<<"$out"
+          # 0 is preserved: it disables that budget.
+          render --set api.rateLimits.readsPerMinute=0 \
+            | grep -A1 -Fx '            - name: KUBESPACES_API_READS_PER_MINUTE' \
+            | grep -Fx '              value: "0"'
+          # An api.extraEnv entry with the same name wins and is rendered once.
+          out=$(render --set 'api.extraEnv[0].name=KUBESPACES_API_MUTATIONS_PER_MINUTE' \
+            --set-string 'api.extraEnv[0].value=5')
+          test "$(grep -c 'name: KUBESPACES_API_MUTATIONS_PER_MINUTE' <<<"$out")" -eq 1
+          grep -A1 -F 'name: KUBESPACES_API_MUTATIONS_PER_MINUTE' <<<"$out" | grep -F 'value: "5"'
+          # Booleans, fractions and out-of-range values fail instead of being
+          # truncated into a valid budget (false and 0.5 used to render "0").
+          for bad in false 0.5 4.2 -1 1000001 '"4.2"'; do
+            printf 'api:\n  rateLimits:\n    mutationsPerMinute: %s\n' "$bad" > "$RUNNER_TEMP/bad-rate-limit.yaml"
+            if output=$(render -f "$RUNNER_TEMP/bad-rate-limit.yaml" 2>&1); then
+              echo "api.rateLimits.mutationsPerMinute=$bad must be rejected"
+              exit 1
+            fi
+            grep -F 'api.rateLimits.mutationsPerMinute must be an integer from 0 to 1000000' <<<"$output"
+          done
       - name: Verify deployment mode and legacy values
         run: |
           helm template kubespaces charts/kubespaces --set deploymentMode=null \
@@ -165,3 +195,35 @@ jobs:
             exit 1
           fi
           grep -F 'deploymentMode=production requires keycloak.enabled=false' <<< "$output"
+      - name: Verify tenant isolation is opt-in and chart values reach the operator
+        run: |
+          helm template kubespaces charts/kubespaces --set operator.enabled=true > default.yaml
+          if grep -Eq 'KUBESPACES_TENANT_(POD_SECURITY|INGRESS_ISOLATION)' default.yaml; then
+            echo "Tenant isolation must be disabled by default"
+            exit 1
+          fi
+
+          check_env() {
+            grep -A1 -F -- "- name: $1" "$3" | grep -Ex "[[:space:]]+value: \"$2\""
+          }
+
+          helm template kubespaces charts/kubespaces --set operator.enabled=true \
+            --set operator.tenantIsolation.podSecurity=audit > audit.yaml
+          check_env KUBESPACES_TENANT_POD_SECURITY audit audit.yaml
+          if grep -Fq KUBESPACES_TENANT_INGRESS_ISOLATION audit.yaml; then
+            echo "Pod Security must not implicitly enable ingress isolation"
+            exit 1
+          fi
+
+          helm template kubespaces charts/kubespaces --set operator.enabled=true \
+            --set operator.tenantIsolation.podSecurity=baseline \
+            --set operator.tenantIsolation.ingress=true > isolation.yaml
+          check_env KUBESPACES_TENANT_POD_SECURITY baseline isolation.yaml
+          check_env KUBESPACES_TENANT_INGRESS_ISOLATION true isolation.yaml
+
+          if helm template kubespaces charts/kubespaces --set operator.enabled=true \
+            --set operator.tenantIsolation.podSecurity=restricted > /dev/null 2> invalid.log; then
+            echo "Unsupported restricted enforcement unexpectedly rendered"
+            exit 1
+          fi
+          grep -F 'operator.tenantIsolation.podSecurity must be empty, audit, or baseline' invalid.log
