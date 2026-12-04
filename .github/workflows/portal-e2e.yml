@@ -1,0 +1,51 @@
+name: Portal E2E
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/portal-e2e.yml"
+      - "api/**"
+      - "charts/kubespaces/**"
+      - "examples/values-kind.yaml"
+      - "frontend/**"
+      - "operator/**"
+      - "scripts/portal-e2e/**"
+      - "scripts/test-portal-kind.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  all-in-one-portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: portal-e2e-ci
+          version: v0.33.0
+          kubectl_version: v1.37.3
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+      - name: Install all components and test browser tenant lifecycle
+        run: |
+          config="$RUNNER_TEMP/portal.kubeconfig"
+          kind export kubeconfig --name portal-e2e-ci --kubeconfig "$config"
+          bash scripts/test-portal-kind.sh portal-e2e-ci "$config"
+      - name: Collect resource status on failure
+        if: failure()
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/portal.kubeconfig"
+          if [[ -s "$KUBECONFIG" ]]; then
+            kubectl -n kubespaces get pods || true
+            kubectl get tenants || true
+          fi
