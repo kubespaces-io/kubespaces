@@ -45,6 +45,11 @@ func run() error {
 		return err
 	}
 
+	rateLimits, err := config.LoadRateLimits()
+	if err != nil {
+		return err
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -77,7 +82,7 @@ func run() error {
 	srv := server.New(st, st, cluster, authenticator.Middleware, cfg.TenantResourceDefaults)
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           srv.Router(),
+		Handler:           srv.RouterWithRateLimits(rateLimits),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,

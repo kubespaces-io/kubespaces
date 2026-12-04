@@ -10,6 +10,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -50,6 +51,8 @@ type TenantReconciler struct {
 	// listener + certificate on a shared apps Gateway, vCluster Gateway API
 	// sync); zero value disables exposure.
 	Apps AppsConfig
+	// Isolation configures host-namespace ingress isolation and Pod Security.
+	Isolation IsolationConfig
 }
 
 // RBAC for the Tenant CR itself.
@@ -104,8 +107,12 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 	namespaceName := tenant.TargetNamespace()
 
-	if err := r.ensureNamespace(ctx, tenant, namespaceName); err != nil {
+	namespace, err := r.ensureNamespace(ctx, tenant, namespaceName)
+	if err != nil {
 		return r.fail(ctx, tenant, "NamespaceFailed", fmt.Errorf("ensuring namespace %q: %w", namespaceName, err))
+	}
+	if err := r.ensureIsolation(ctx, tenant, namespace); err != nil {
+		return r.fail(ctx, tenant, "IsolationFailed", err)
 	}
 	if err := r.ensureResourceQuota(ctx, tenant, namespaceName); err != nil {
 		return r.fail(ctx, tenant, "QuotaFailed", fmt.Errorf("ensuring resource quota: %w", err))
@@ -230,14 +237,14 @@ func (r *TenantReconciler) reconcileDelete(ctx context.Context, tenant *kubespac
 }
 
 // ensureNamespace creates the tenant namespace if it does not exist.
-func (r *TenantReconciler) ensureNamespace(ctx context.Context, tenant *kubespacesv1alpha1.Tenant, name string) error {
+func (r *TenantReconciler) ensureNamespace(ctx context.Context, tenant *kubespacesv1alpha1.Tenant, name string) (*corev1.Namespace, error) {
 	namespace := &corev1.Namespace{}
 	err := r.Get(ctx, types.NamespacedName{Name: name}, namespace)
 	if err == nil {
-		return nil
+		return namespace, nil
 	}
 	if !apierrors.IsNotFound(err) {
-		return err
+		return nil, err
 	}
 
 	namespace = &corev1.Namespace{
@@ -250,12 +257,17 @@ func (r *TenantReconciler) ensureNamespace(ctx context.Context, tenant *kubespac
 		},
 	}
 	if err := controllerutil.SetControllerReference(tenant, namespace, r.Scheme); err != nil {
-		return fmt.Errorf("setting owner reference: %w", err)
+		return nil, fmt.Errorf("setting owner reference: %w", err)
 	}
-	if err := r.Create(ctx, namespace); err != nil && !apierrors.IsAlreadyExists(err) {
-		return err
+	if err := r.Create(ctx, namespace); err != nil {
+		if !apierrors.IsAlreadyExists(err) {
+			return nil, err
+		}
+		if err := r.Get(ctx, types.NamespacedName{Name: name}, namespace); err != nil {
+			return nil, err
+		}
 	}
-	return nil
+	return namespace, nil
 }
 
 // ensureResourceQuota creates/updates the quota built from spec.resources, or
@@ -509,9 +521,11 @@ func setReadyCondition(tenant *kubespacesv1alpha1.Tenant, status metav1.Conditio
 
 // SetupWithManager wires the reconciler into the manager.
 func (r *TenantReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		For(&kubespacesv1alpha1.Tenant{}).
-		Owns(&corev1.Namespace{}).
-		Named("tenant").
-		Complete(r)
+		Owns(&corev1.Namespace{})
+	if r.Isolation.Ingress {
+		b.Owns(&networkingv1.NetworkPolicy{})
+	}
+	return b.Named("tenant").Complete(r)
 }
