@@ -30,22 +30,15 @@ spec:
             "old key if set, else networking default" via `default <fallback> <value>`.
           */}}
           {{- $net := .Values.networking | default dict }}
-          {{- $netApiGw := $net.apiGateway | default dict }}
           {{- $netAppsGw := $net.appsGateway | default dict }}
-          {{- $ta := .Values.operator.tenantApi | default dict }}
-          {{- $taGw := $ta.gateway | default dict }}
+          {{- $tenantApi := include "kubespaces.tenantApi.config" . | fromYaml }}
           {{- $tapps := .Values.operator.tenantApps | default dict }}
           {{- $tappsGw := $tapps.gateway | default dict }}
-          {{- $apiDomain := default $net.domain $ta.domain }}
-          {{- $gwName := default $netApiGw.name $taGw.name }}
-          {{- $gwNamespace := default $netApiGw.namespace $taGw.namespace }}
-          {{- $gwSection := default $netApiGw.sectionName $taGw.sectionName }}
-          {{- $extDnsTarget := default $net.externalDnsTarget $ta.externalDnsTarget }}
           {{- $appsDomain := default $net.domain $tapps.domain }}
           {{- $appsGwName := default $netAppsGw.name $tappsGw.name }}
           {{- $appsGwNamespace := default $netAppsGw.namespace $tappsGw.namespace }}
           {{- $appsClusterIssuer := default $net.clusterIssuer $tapps.clusterIssuer }}
-          {{- if or .Values.operator.vclusterChartRef .Values.operator.vclusterChartVersion $apiDomain $appsDomain }}
+          {{- if or .Values.operator.vclusterChartRef .Values.operator.vclusterChartVersion $tenantApi.domain $appsDomain }}
           env:
             {{- with .Values.operator.vclusterChartRef }}
             - name: VCLUSTER_CHART_REF
@@ -55,23 +48,23 @@ spec:
             - name: VCLUSTER_CHART_VERSION
               value: {{ . | quote }}
             {{- end }}
-            {{- with $apiDomain }}
+            {{- with $tenantApi.domain }}
             - name: KUBESPACES_API_DOMAIN
               value: {{ . | quote }}
             {{- end }}
-            {{- with $gwName }}
+            {{- with $tenantApi.gatewayName }}
             - name: KUBESPACES_GATEWAY_NAME
               value: {{ . | quote }}
             {{- end }}
-            {{- with $gwNamespace }}
+            {{- with $tenantApi.gatewayNamespace }}
             - name: KUBESPACES_GATEWAY_NAMESPACE
               value: {{ . | quote }}
             {{- end }}
-            {{- with $gwSection }}
+            {{- with $tenantApi.gatewaySection }}
             - name: KUBESPACES_GATEWAY_SECTION
               value: {{ . | quote }}
             {{- end }}
-            {{- with $extDnsTarget }}
+            {{- with $tenantApi.externalDnsTarget }}
             - name: KUBESPACES_EXTERNAL_DNS_TARGET
               value: {{ . | quote }}
             {{- end }}

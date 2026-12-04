@@ -15,6 +15,7 @@ type adminHandlerStore struct {
 	listCalled bool
 	setCalled  bool
 	setID      string
+	setActorID string
 	setAdmin   bool
 }
 
@@ -23,8 +24,8 @@ func (f *adminHandlerStore) ListUsers(context.Context) ([]store.User, error) {
 	return []store.User{{ID: "target", Email: "target@example.com", IsAdmin: true}}, f.listErr
 }
 
-func (f *adminHandlerStore) SetUserAdmin(_ context.Context, id string, value bool) error {
-	f.setCalled, f.setID, f.setAdmin = true, id, value
+func (f *adminHandlerStore) SetUserAdmin(_ context.Context, actorID, id string, value bool) error {
+	f.setCalled, f.setActorID, f.setID, f.setAdmin = true, actorID, id, value
 	return f.setErr
 }
 
@@ -73,6 +74,11 @@ func TestAdminSetUserAdmin(t *testing.T) {
 	}{
 		{name: "member rejected", body: `{"isAdmin":true}`, status: http.StatusForbidden},
 		{name: "invalid JSON", admin: true, body: `{"isAdmin":`, status: http.StatusBadRequest},
+		{name: "missing flag", admin: true, body: `{}`, status: http.StatusBadRequest},
+		{name: "null flag", admin: true, body: `{"isAdmin":null}`, status: http.StatusBadRequest},
+		{name: "wrong flag type", admin: true, body: `{"isAdmin":"false"}`, status: http.StatusBadRequest},
+		{name: "stale admin", admin: true, body: `{"isAdmin":false}`, storeErr: store.ErrPlatformAdminRequired, callsStore: true, status: http.StatusForbidden},
+		{name: "self revocation", admin: true, body: `{"isAdmin":false}`, storeErr: store.ErrCannotRevokeOwnAdmin, callsStore: true, status: http.StatusConflict},
 		{name: "user missing", admin: true, body: `{"isAdmin":false}`, storeErr: store.ErrNotFound, callsStore: true, status: http.StatusNotFound},
 		{name: "store failure", admin: true, body: `{"isAdmin":false}`, storeErr: errTestTenancyStore, callsStore: true, status: http.StatusInternalServerError},
 		{name: "admin clears flag", admin: true, body: `{"isAdmin":false}`, callsStore: true, status: http.StatusOK},
@@ -81,8 +87,8 @@ func TestAdminSetUserAdmin(t *testing.T) {
 			f := &adminHandlerStore{handlerTenancyFixture: newHandlerTenancyFixture(t, tt.admin), setErr: tt.storeErr}
 			rec := doTenancyHandlerRequest(f, &f.user, http.MethodPost, "/admin/users/target/admin", tt.body)
 			requireTenancyStatus(t, rec, tt.status)
-			if f.setCalled != tt.callsStore || (f.setCalled && (f.setID != "target" || f.setAdmin)) {
-				t.Fatalf("SetUserAdmin call mismatch: called=%v id=%q admin=%v", f.setCalled, f.setID, f.setAdmin)
+			if f.setCalled != tt.callsStore || (f.setCalled && (f.setActorID != f.user.ID || f.setID != "target" || f.setAdmin)) {
+				t.Fatalf("SetUserAdmin call mismatch: called=%v actor=%q id=%q admin=%v", f.setCalled, f.setActorID, f.setID, f.setAdmin)
 			}
 			if tt.status == http.StatusOK {
 				got := decodeTenancyResponse[map[string]bool](t, rec)
@@ -91,5 +97,16 @@ func TestAdminSetUserAdmin(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+func TestAdminSetUserAdminGrant(t *testing.T) {
+	f := &adminHandlerStore{handlerTenancyFixture: newHandlerTenancyFixture(t, true)}
+	rec := doTenancyHandlerRequest(f, &f.user, http.MethodPost, "/admin/users/target/admin", `{"isAdmin":true}`)
+	requireTenancyStatus(t, rec, http.StatusOK)
+	if !f.setCalled || f.setActorID != f.user.ID || f.setID != "target" || !f.setAdmin {
+		t.Fatalf("SetUserAdmin call mismatch: called=%v id=%q admin=%v", f.setCalled, f.setID, f.setAdmin)
+	}
+	if got := decodeTenancyResponse[map[string]bool](t, rec); !got["isAdmin"] {
+		t.Fatalf("expected isAdmin:true, got %+v", got)
 	}
 }
