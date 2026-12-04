@@ -210,6 +210,11 @@ operator:
   # mirror, pinned version baked into the operator release).
   vclusterChartRef: ""      # e.g. oci://ghcr.io/kubespaces-io/charts/vcluster
   vclusterChartVersion: ""  # e.g. 0.35.2
+  # Opt-in: audit or baseline Pod Security and same-namespace ingress.
+  # Install targeted gateway ingress policies before enabling on exposed tenants.
+  tenantIsolation:
+    podSecurity: ""  # "", audit, baseline
+    ingress: false
   # Tenant API exposure: the operator creates a per-tenant TLSRoute (SNI
   # passthrough) + ReferenceGrant on this Gateway and exposes each tenant's
   # API server at <tenant>.api.<domain>. Requires a Gateway with a TLS

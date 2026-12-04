@@ -195,3 +195,35 @@ jobs:
             exit 1
           fi
           grep -F 'deploymentMode=production requires keycloak.enabled=false' <<< "$output"
+      - name: Verify tenant isolation is opt-in and chart values reach the operator
+        run: |
+          helm template kubespaces charts/kubespaces --set operator.enabled=true > default.yaml
+          if grep -Eq 'KUBESPACES_TENANT_(POD_SECURITY|INGRESS_ISOLATION)' default.yaml; then
+            echo "Tenant isolation must be disabled by default"
+            exit 1
+          fi
+
+          check_env() {
+            grep -A1 -F -- "- name: $1" "$3" | grep -Ex "[[:space:]]+value: \"$2\""
+          }
+
+          helm template kubespaces charts/kubespaces --set operator.enabled=true \
+            --set operator.tenantIsolation.podSecurity=audit > audit.yaml
+          check_env KUBESPACES_TENANT_POD_SECURITY audit audit.yaml
+          if grep -Fq KUBESPACES_TENANT_INGRESS_ISOLATION audit.yaml; then
+            echo "Pod Security must not implicitly enable ingress isolation"
+            exit 1
+          fi
+
+          helm template kubespaces charts/kubespaces --set operator.enabled=true \
+            --set operator.tenantIsolation.podSecurity=baseline \
+            --set operator.tenantIsolation.ingress=true > isolation.yaml
+          check_env KUBESPACES_TENANT_POD_SECURITY baseline isolation.yaml
+          check_env KUBESPACES_TENANT_INGRESS_ISOLATION true isolation.yaml
+
+          if helm template kubespaces charts/kubespaces --set operator.enabled=true \
+            --set operator.tenantIsolation.podSecurity=restricted > /dev/null 2> invalid.log; then
+            echo "Unsupported restricted enforcement unexpectedly rendered"
+            exit 1
+          fi
+          grep -F 'operator.tenantIsolation.podSecurity must be empty, audit, or baseline' invalid.log
