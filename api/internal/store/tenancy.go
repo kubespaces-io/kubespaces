@@ -78,19 +78,18 @@ func isUniqueViolation(err error) bool {
 // ---------- Users ----------
 
 // UpsertUser provisions or refreshes a user from OIDC claims and returns it.
-// is_admin tracks the token's admin claim so Keycloak stays the source of
-// truth; the admin API can still flip it via SetUserAdmin.
-func (s *Store) UpsertUser(ctx context.Context, subject, email, displayName string, isAdmin bool) (*User, error) {
+// The token may bootstrap is_admin on insert only; afterward SetUserAdmin
+// controls the stored privilege and a refreshed profile must preserve it.
+func (s *Store) UpsertUser(ctx context.Context, subject, email, displayName string, bootstrapAdmin bool) (*User, error) {
 	const q = `
 		INSERT INTO users (subject, email, display_name, is_admin)
 		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (subject) DO UPDATE
 		  SET email = EXCLUDED.email,
 		      display_name = EXCLUDED.display_name,
-		      is_admin = EXCLUDED.is_admin,
 		      updated_at = now()
 		RETURNING id::text, subject, email, display_name, is_admin, created_at`
-	return scanUser(s.pool.QueryRow(ctx, q, subject, email, displayName, isAdmin))
+	return scanUser(s.pool.QueryRow(ctx, q, subject, email, displayName, bootstrapAdmin))
 }
 
 // GetUserBySubject looks up a user by OIDC subject.
@@ -107,16 +106,57 @@ func (s *Store) GetUserByEmail(ctx context.Context, email string) (*User, error)
 	return scanUser(s.pool.QueryRow(ctx, q, email))
 }
 
-// SetUserAdmin toggles a user's admin flag (admin API).
-func (s *Store) SetUserAdmin(ctx context.Context, userID string, admin bool) error {
-	ct, err := s.pool.Exec(ctx, `UPDATE users SET is_admin = $2, updated_at = now() WHERE id = $1`, userID, admin)
-	if err != nil {
-		return fmt.Errorf("set user admin: %w", err)
-	}
-	if ct.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+var (
+	ErrPlatformAdminRequired = errors.New("platform admin access required")
+	ErrCannotRevokeOwnAdmin  = errors.New("cannot revoke your own platform admin access")
+)
+
+// SetUserAdmin changes a user's platform privilege as a different admin when
+// revoking. The actor is read under the same row locks as the target, so
+// authorization cannot become stale while a privilege change commits.
+func (s *Store) SetUserAdmin(ctx context.Context, actorID, userID string, admin bool) error {
+	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		// Lock both rows in stable ID order. Concurrent cross-revocations
+		// serialize: the loser observes its own revoked role and cannot
+		// remove the remaining admin. Comparing UUIDs in SQL also treats
+		// alternate spellings of the same ID as the same user.
+		rows, err := tx.Query(ctx, `
+			SELECT id = $1::uuid, id = $2::uuid, is_admin
+			FROM users WHERE id IN ($1, $2)
+			ORDER BY id FOR UPDATE`, actorID, userID)
+		if err != nil {
+			return fmt.Errorf("lock admin users: %w", err)
+		}
+		defer rows.Close()
+		var actorAdmin, targetExists, self bool
+		for rows.Next() {
+			var actor, target, isAdmin bool
+			if err := rows.Scan(&actor, &target, &isAdmin); err != nil {
+				return fmt.Errorf("read admin users: %w", err)
+			}
+			actorAdmin = actorAdmin || (actor && isAdmin)
+			targetExists = targetExists || target
+			self = self || (actor && target)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("lock admin users: %w", err)
+		}
+		if !actorAdmin {
+			return ErrPlatformAdminRequired
+		}
+		if !targetExists {
+			return ErrNotFound
+		}
+		// Any successful revocation leaves its distinct, locked actor
+		// as an admin. No separate, potentially stale count is needed.
+		if !admin && self {
+			return ErrCannotRevokeOwnAdmin
+		}
+		if _, err := tx.Exec(ctx, `UPDATE users SET is_admin = $2, updated_at = now() WHERE id = $1`, userID, admin); err != nil {
+			return fmt.Errorf("set user admin: %w", err)
+		}
+		return nil
+	})
 }
 
 // ListUsers returns all users (admin API).

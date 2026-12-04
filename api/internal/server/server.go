@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/kubespaces-io/kubespaces/api/internal/config"
 	"github.com/kubespaces-io/kubespaces/api/internal/k8s"
 	"github.com/kubespaces-io/kubespaces/api/internal/store"
 )
@@ -27,10 +28,10 @@ type TenantStore interface {
 // TenancyStore is the persistence interface for the org/project/membership
 // domain. *store.Store satisfies it.
 type TenancyStore interface {
-	UpsertUser(ctx context.Context, subject, email, displayName string, isAdmin bool) (*store.User, error)
+	UpsertUser(ctx context.Context, subject, email, displayName string, bootstrapAdmin bool) (*store.User, error)
 	GetUserBySubject(ctx context.Context, subject string) (*store.User, error)
 	GetUserByEmail(ctx context.Context, email string) (*store.User, error)
-	SetUserAdmin(ctx context.Context, userID string, admin bool) error
+	SetUserAdmin(ctx context.Context, actorID, userID string, admin bool) error
 	ListUsers(ctx context.Context) ([]store.User, error)
 
 	CreateOrganization(ctx context.Context, name, description, ownerUserID string) (*store.Organization, error)
@@ -93,20 +94,32 @@ type Middleware func(http.Handler) http.Handler
 
 // Server holds handler dependencies.
 type Server struct {
-	store   TenantStore
-	tenancy TenancyStore
-	cluster TenantCluster
-	auth    Middleware
+	store                  TenantStore
+	tenancy                TenancyStore
+	cluster                TenantCluster
+	auth                   Middleware
+	tenantResourceDefaults config.TenantResourceDefaults
 }
 
 // New builds a Server.
-func New(st TenantStore, tenancy TenancyStore, cluster TenantCluster, auth Middleware) *Server {
-	return &Server{store: st, tenancy: tenancy, cluster: cluster, auth: auth}
+func New(st TenantStore, tenancy TenancyStore, cluster TenantCluster, auth Middleware, defaults config.TenantResourceDefaults) *Server {
+	return &Server{store: st, tenancy: tenancy, cluster: cluster, auth: auth, tenantResourceDefaults: defaults}
+}
+
+// securityHeaders protects JSON responses and prevents caching kubeconfigs.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Router builds the chi router with all routes mounted.
 func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
+	r.Use(securityHeaders)
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
@@ -116,6 +129,7 @@ func (s *Server) Router() http.Handler {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(s.auth)
+		r.Use(s.provisionUser)
 		r.Get("/me", handleMe)
 		r.Route("/tenants", func(r chi.Router) {
 			r.Get("/", s.handleListTenants)
@@ -124,14 +138,9 @@ func (s *Server) Router() http.Handler {
 			r.Delete("/{name}", s.handleDeleteTenant)
 			r.Get("/{name}/kubeconfig", s.handleKubeconfig)
 		})
-		// The tenancy domain needs the DB-projected caller, so it runs behind
-		// the JIT user-provisioning middleware.
-		r.Group(func(r chi.Router) {
-			r.Use(s.provisionUser)
-			s.mountOrganizations(r)
-			s.mountProjects(r)
-			s.mountAdmin(r)
-		})
+		s.mountOrganizations(r)
+		s.mountProjects(r)
+		s.mountAdmin(r)
 	})
 	return r
 }

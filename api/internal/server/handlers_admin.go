@@ -35,20 +35,31 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminSetUserAdmin(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	actor, ok := s.requireAdmin(w, r)
+	if !ok {
 		return
 	}
 	var req setAdminRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if err := s.tenancy.SetUserAdmin(r.Context(), chi.URLParam(r, "id"), req.IsAdmin); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			respondError(w, http.StatusNotFound, "user not found")
-			return
-		}
-		respondInternal(w, "set user admin", err)
+	if req.IsAdmin == nil {
+		respondError(w, http.StatusBadRequest, "isAdmin is required")
 		return
 	}
-	respondJSON(w, http.StatusOK, map[string]bool{"isAdmin": req.IsAdmin})
+	admin := *req.IsAdmin
+	if err := s.tenancy.SetUserAdmin(r.Context(), actor.ID, chi.URLParam(r, "id"), admin); err != nil {
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			respondError(w, http.StatusNotFound, "user not found")
+		case errors.Is(err, store.ErrPlatformAdminRequired):
+			respondError(w, http.StatusForbidden, "platform admin access required")
+		case errors.Is(err, store.ErrCannotRevokeOwnAdmin):
+			respondError(w, http.StatusConflict, "cannot revoke your own platform admin access")
+		default:
+			respondInternal(w, "set user admin", err)
+		}
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]bool{"isAdmin": admin})
 }

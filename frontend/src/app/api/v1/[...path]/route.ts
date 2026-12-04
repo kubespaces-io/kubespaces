@@ -86,7 +86,10 @@ async function proxy(
 
   const headers = new Headers({ Authorization: `Bearer ${accessToken}` });
   const init: RequestInit = { method: request.method, headers, cache: "no-store" };
-  if (request.method === "POST") {
+  if (
+    request.body !== null &&
+    (request.method === "POST" || request.method === "PUT" || request.method === "PATCH")
+  ) {
     headers.set("Content-Type", "application/json");
     init.body = await request.text();
   }
@@ -119,4 +122,4 @@ async function proxy(
   });
 }
 
-export { proxy as GET, proxy as POST, proxy as DELETE };
+export { proxy as GET, proxy as POST, proxy as PUT, proxy as PATCH, proxy as DELETE };
