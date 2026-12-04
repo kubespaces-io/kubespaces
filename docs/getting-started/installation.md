@@ -118,17 +118,28 @@ substitute a cluster-only Service URL for the issuer in the pods.
    users actually visit. Do not use wildcard callbacks or web origins. Make sure
    the portal hostname and certificate agree with `frontend.publicUrl`, and
    that the proxy routes `/api/auth` to the frontend.
-3. Check what Keycloak puts in the **access token**. The API verifies the token
+3. Create the KubeSpaces realm roles. A new realm does not have them; the
+   chart creates them only in the bundled realm. Under **Realm roles**, create
+   `kubespaces-admin` and `kubespaces-member` with exactly these names. The
+   API matches `kubespaces-admin` literally; `kubespaces-member` keeps the
+   realm aligned with the bundled one.
+4. Check what Keycloak puts in the **access token**. The API verifies the token
    against the configured issuer and accepts it only when its `aud` contains
    `oidc.clientId` or its `azp` equals that ID. A public client normally uses
-   the latter; if using an audience mapper, scope it to this client. For realm
-   roles, use a client-scope mapper that includes them in the access token at
-   `realm_access.roles`, not only in the ID token or in `resource_access`.
-   The bundled realm uses `kubespaces-member` and `kubespaces-admin`.
-   Assign `kubespaces-admin` only to an intended bootstrap administrator
-   before their first KubeSpaces sign-in. Existing platform admin status and
+   the latter; if using an audience mapper, scope it to this client. The API
+   reads roles only from the access token's `realm_access.roles` claim. Make
+   sure the client's scopes include a **User Realm Role** mapper with
+   **Token Claim Name** `realm_access.roles` and **Add to access token** on
+   (Keycloak's default `roles` client scope provides it). Roles placed only in
+   the ID token, in `resource_access`, or under another claim name are ignored.
+5. Assign `kubespaces-admin` only to an intended bootstrap administrator
+   before their first KubeSpaces sign-in. The API reads the role when it first
+   creates the user record; existing platform admin status and
    organization/project membership are managed in KubeSpaces, not
-   synchronized from Keycloak role changes.
+   synchronized from later Keycloak role changes. Assign `kubespaces-member`
+   to the test member so the CLI smoke test below can show the mapping works:
+   `kubespaces whoami` lists the token's realm roles, plus `kubespaces-admin`
+   when the account is a platform admin.
 
 Start with `examples/values-production.yaml` and substitute your database,
 Secret, and entry point settings. Add the following settings or confirm that
@@ -156,8 +167,10 @@ ID in the CLI; use the API endpoint published by your deployment as
 ### Smoke test before handing over
 
 Use a non-production environment with a test member and a separate bootstrap
-administrator. These checks are a runbook, not evidence that a deployment has
-passed them.
+administrator. Before handover, repeat steps 1, 3 and 4 against the production
+hostnames with dedicated test accounts, since production can differ in issuer,
+client settings, or routing. Run step 5 there only with a disposable tenant.
+These checks are a runbook, not evidence that a deployment has passed them.
 
 1. Verify the Keycloak Operator reports the Keycloak resource ready, the
    database is reachable, and issuer discovery succeeds over trusted HTTPS
@@ -178,9 +191,11 @@ passed them.
    export XDG_CONFIG_HOME="$(mktemp -d)"  # run both commands in a test shell
    kubespaces login --server https://kubespaces.example.com \
      --issuer https://auth.example.com/realms/kubespaces --client-id kubespaces
-   kubespaces whoami
+   kubespaces whoami --server https://kubespaces.example.com
    ```
 
+   Pass `--server` to `whoami` as well: `KUBESPACES_CLI_SERVER` overrides the
+   saved config, and the temporary `XDG_CONFIG_HOME` does not clear it.
    Finish the device prompt and confirm that `whoami` reports the test user's
    identity and expected KubeSpaces role. A successful device prompt alone
    does not verify that the API accepts the access token. Remove the temporary
