@@ -159,6 +159,16 @@ jobs:
             --set-string 'api.extraEnv[0].value=5')
           test "$(grep -c 'name: KUBESPACES_API_MUTATIONS_PER_MINUTE' <<<"$out")" -eq 1
           grep -A1 -F 'name: KUBESPACES_API_MUTATIONS_PER_MINUTE' <<<"$out" | grep -F 'value: "5"'
+          # Booleans, fractions and out-of-range values fail instead of being
+          # truncated into a valid budget (false and 0.5 used to render "0").
+          for bad in false 0.5 4.2 -1 1000001 '"4.2"'; do
+            printf 'api:\n  rateLimits:\n    mutationsPerMinute: %s\n' "$bad" > "$RUNNER_TEMP/bad-rate-limit.yaml"
+            if output=$(render -f "$RUNNER_TEMP/bad-rate-limit.yaml" 2>&1); then
+              echo "api.rateLimits.mutationsPerMinute=$bad must be rejected"
+              exit 1
+            fi
+            grep -F 'api.rateLimits.mutationsPerMinute must be an integer from 0 to 1000000' <<<"$output"
+          done
       - name: Verify deployment mode and legacy values
         run: |
           helm template kubespaces charts/kubespaces --set deploymentMode=null \
