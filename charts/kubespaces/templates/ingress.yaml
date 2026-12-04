@@ -21,6 +21,15 @@ spec:
     - host: {{ .Values.ingress.host }}
       http:
         paths:
+          {{- if .Values.frontend.enabled }}
+          - path: /api/auth
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "kubespaces.fullname" . }}-frontend
+                port:
+                  name: http
+          {{- end }}
           - path: /api
             pathType: Prefix
             backend:

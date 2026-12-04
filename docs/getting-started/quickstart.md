@@ -24,7 +24,7 @@ helm install kubespaces charts/kubespaces \
   --set operator.enabled=true
 ```
 
-The default install is fully self-contained: the API, the web portal,
+This install includes the API, the web portal,
 PostgreSQL (official image), Keycloak (official image, dev mode, realm
 auto-imported) and the Tenant operator. Wait for everything to come up:
 
@@ -72,19 +72,32 @@ You are now cluster-admin *inside* the tenant: create namespaces, install
 CRDs, break things — the host cluster and other tenants never notice. The
 quota you set caps the tenant's total footprint on the host.
 
-## 5. The portal
+## 5. The portal (optional)
+
+You don't need the portal to create or use the tenant above. To sign in to
+the portal with the bundled Keycloak, first read the release notes:
 
 ```bash
-kubectl port-forward -n kubespaces svc/kubespaces-frontend 3000:80
+helm get notes kubespaces -n kubespaces
 ```
 
-Open <http://localhost:3000> and log in with the demo Keycloak credentials
-printed by `helm install`'s notes (`helm get notes kubespaces -n kubespaces`).
+Follow the notes to forward Keycloak and set an OIDC issuer URL reachable
+from both your browser and the cluster pods. Use the same chart and namespace
+as in your installation when applying the notes' `helm upgrade` command.
+The default issuer is an in-cluster Service URL, so forwarding the frontend
+alone won't enable sign-in.
+
+The bundled realm has no users. Use the bootstrap admin credentials from the
+notes to open the Keycloak admin console and create a user in the
+`kubespaces` realm. Then follow the notes to forward the frontend, open
+<http://localhost:8080>, and sign in as the realm user, not as the bootstrap
+admin.
 
 ## 6. Clean up
 
 ```bash
 kubectl delete tenant demo   # finalizer tears down vCluster + namespace
+# Only if you created the disposable kind cluster for this quickstart:
 kind delete cluster --name kubespaces
 ```
 

@@ -10,18 +10,37 @@ Components:
   - Keycloak:  {{ include "kubespaces.fullname" . }}-keycloak (built-in, dev mode)
   {{- end }}
 
-{{ if .Values.ingress.enabled -}}
-Open the portal:
+{{- $portalURL := include "kubespaces.frontend.publicUrl" . }}
+{{- $exposures := include "kubespaces.frontend.exposureOrigins" . | fromJsonArray }}
 
-  http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}/
+{{ if $exposures -}}
+Open the portal:
+  {{- if $portalURL }}
+
+  {{ $portalURL }}/
+  {{- else }}
+  {{- range $exposures }}
+
+  {{ . }}/
+  {{- end }}
+  {{- end }}
 {{- else -}}
-No ingress configured. Access the portal via port-forward:
+No chart Ingress or HTTPRoute configured. For local access, port-forward the portal:
 
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "kubespaces.fullname" . }}-frontend 8080:{{ .Values.frontend.service.port }}
   open http://localhost:8080
 {{- end }}
 
 {{ if .Values.keycloak.enabled -}}
+WARNING: Bundled Keycloak is for local evaluation only. Do not expose it
+publicly or use it for production. It uses development mode, serves HTTP
+inside the cluster, and stores realm/user data on the container filesystem.
+Replacing the pod can lose accounts, configuration, and sessions.
+
+For production, use deploymentMode=production, set keycloak.enabled=false,
+and configure your own provider with oidc.issuerUrl and oidc.clientId.
+Migrate any identities you need before disabling the bundled instance.
+
 Keycloak admin credentials:
 
   user:     {{ .Values.keycloak.adminUser }}
@@ -30,7 +49,21 @@ Keycloak admin credentials:
 Create a portal user in the "{{ .Values.keycloak.realm }}" realm from the
 Keycloak admin console (the bootstrap realm ships no users).
 {{- end }}
-{{- if and .Values.keycloak.enabled (not .Values.oidc.issuerUrl) (not .Values.ingress.enabled) }}
+{{- if and .Values.keycloak.enabled (not .Values.oidc.issuerUrl) }}
+{{- if $exposures }}
+
+Signing in: set oidc.issuerUrl to the browser- and pod-reachable URL for
+the routed Keycloak realm:
+{{- if $portalURL }}
+
+  {{ $portalURL }}/auth/realms/{{ .Values.keycloak.realm }}
+{{- else }}
+
+  <portal-origin>/auth/realms/{{ .Values.keycloak.realm }}
+
+Set frontend.publicUrl as well if you want to select a single canonical origin.
+{{- end }}
+{{- else }}
 
 Signing in: the OIDC issuer must be reachable from your BROWSER, not just the
 cluster. The default built-in issuer is an in-cluster Service URL, so a plain
@@ -46,6 +79,21 @@ where <HOST_IP> is reachable from both your browser and the cluster pods (the
 node/host IP; on kind with Docker Desktop, your machine's LAN or Tailscale IP).
 With an ingress or Gateway that fronts /auth, set oidc.issuerUrl to that public
 URL instead — no extra port-forward needed.
+{{- end }}
+{{- end }}
+
+{{- $tenantApi := include "kubespaces.tenantApi.config" . | fromYaml }}
+{{- /* Match NetworkingConfig.Enabled: domain, Gateway name, and Gateway namespace. */}}
+{{- if and .Values.operator.enabled (not (and $tenantApi.domain $tenantApi.gatewayName $tenantApi.gatewayNamespace)) }}
+
+Tenant API exposure requires a domain plus a Gateway name and namespace.
+Without that configuration, tenant kubeconfigs point at https://localhost:8443.
+Forward the tenant's API server to that exact port before using its kubeconfig.
+Use the context for the host cluster where you installed this release:
+
+  kubectl --context "<host-context>" -n "kubespaces-tenant-<tenant>" port-forward "svc/<tenant>" 8443:443
+
+Replace the namespace if the Tenant uses a custom targetNamespace.
 {{- end }}
 
 Next steps: create your first tenant from the portal, or with the kubespaces CLI:

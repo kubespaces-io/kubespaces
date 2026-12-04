@@ -8,13 +8,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/kubespaces-io/kubespaces/api/internal/auth"
 	"github.com/kubespaces-io/kubespaces/api/internal/k8s"
 	"github.com/kubespaces-io/kubespaces/api/internal/store"
 )
-
-const maxRequestBody = 1 << 20 // 1 MiB
 
 func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.FromContext(r.Context())
@@ -23,7 +22,11 @@ func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	records, err := s.listRecordsFor(r, claims)
+	user, ok := caller(w, r)
+	if !ok {
+		return
+	}
+	records, err := s.listRecordsFor(r, claims, user)
 	if err != nil {
 		respondInternal(w, "list tenants", err)
 		return
@@ -46,8 +49,8 @@ func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, responses)
 }
 
-func (s *Server) listRecordsFor(r *http.Request, claims *auth.Claims) ([]store.TenantRecord, error) {
-	if claims.IsAdmin() {
+func (s *Server) listRecordsFor(r *http.Request, claims *auth.Claims, user *store.User) ([]store.TenantRecord, error) {
+	if user.IsAdmin {
 		return s.store.ListTenants(r.Context())
 	}
 	return s.store.ListTenantsByOwner(r.Context(), claims.Identity())
@@ -61,15 +64,42 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req createTenantRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	if err := ValidateTenantName(req.Name); err != nil {
 		respondError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+
+	if req.Resources == nil {
+		req.Resources = &TenantResources{}
+	}
+	defaults := s.tenantResourceDefaults
+	for _, item := range []struct {
+		field    string
+		value    *string
+		fallback string
+	}{
+		{"cpu", &req.Resources.CPU, defaults.CPU},
+		{"memory", &req.Resources.Memory, defaults.Memory},
+		{"storage", &req.Resources.Storage, defaults.Storage},
+	} {
+		if *item.value == "" {
+			*item.value = item.fallback
+		}
+		if *item.value == "" {
+			continue
+		}
+		quantity, err := resource.ParseQuantity(*item.value)
+		if err != nil || quantity.Sign() <= 0 {
+			respondError(w, http.StatusBadRequest, "resources."+item.field+" must be a positive Kubernetes resource quantity")
+			return
+		}
+	}
+
+	if *req.Resources == (TenantResources{}) {
+		req.Resources = nil
 	}
 
 	spec, err := json.Marshal(tenantSpec{Resources: req.Resources, VCluster: req.VCluster})
@@ -211,6 +241,10 @@ func (s *Server) authorizedTenant(w http.ResponseWriter, r *http.Request) (*stor
 		respondError(w, http.StatusUnauthorized, "missing authentication")
 		return nil, nil, true
 	}
+	user, ok := caller(w, r)
+	if !ok {
+		return nil, nil, true
+	}
 	name := chi.URLParam(r, "name")
 	if err := ValidateTenantName(name); err != nil {
 		respondError(w, http.StatusBadRequest, err.Error())
@@ -226,7 +260,7 @@ func (s *Server) authorizedTenant(w http.ResponseWriter, r *http.Request) (*stor
 		respondInternal(w, "get tenant record", err)
 		return nil, nil, true
 	}
-	if !claims.IsAdmin() && record.Owner != claims.Identity() {
+	if !user.IsAdmin && record.Owner != claims.Identity() {
 		respondError(w, http.StatusNotFound, "tenant not found")
 		return nil, nil, true
 	}
