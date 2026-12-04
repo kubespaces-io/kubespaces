@@ -238,8 +238,17 @@ jobs:
           kubectl get events -n "$TENANT_NS" --sort-by=.lastTimestamp || true
 
   local-tenant-upgrade:
+    name: ${{ matrix.check_name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rbac_mode: legacy
+            check_name: local-tenant-upgrade
+          - rbac_mode: scoped
+            check_name: local-tenant-upgrade (scoped RBAC)
     permissions:
       contents: read
     steps:
@@ -273,4 +282,6 @@ jobs:
           kind load docker-image ghcr.io/kubespaces-io/operator:e2e-upgrade --name kubespaces-upgrade
 
       - name: Upgrade a running v0.9.4 tenant
-        run: bash scripts/test-local-tenant-upgrade.sh .upgrade-baseline/charts/kubespaces
+        env:
+          RBAC_MODE: ${{ matrix.rbac_mode }}
+        run: bash scripts/test-local-tenant-upgrade.sh .upgrade-baseline/charts/kubespaces "$RBAC_MODE"
