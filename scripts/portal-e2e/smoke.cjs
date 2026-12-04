@@ -24,7 +24,10 @@ async function main() {
     if (origin === KEYCLOAK_URL) {
       return pathname.endsWith("/protocol/openid-connect/auth") ? "Keycloak authorize" : "Keycloak";
     }
-    if (origin !== PORTAL_URL) return "other origin";
+    if (origin !== PORTAL_URL) {
+      // Origins contain no path, OAuth codes, state, or user information.
+      return `other origin (${origin})`;
+    }
     if (pathname.startsWith("/api/auth/error")) return "portal auth error";
     if (pathname.startsWith("/api/auth/callback/")) return "portal OIDC callback";
     if (pathname === "/dashboard") return "portal dashboard";
@@ -34,7 +37,12 @@ async function main() {
     page = await browser.newPage({ acceptDownloads: true });
     page.on("response", (response) => {
       if (response.request().isNavigationRequest()) {
-        nav.push(`${route(response.url())} HTTP ${response.status()}`);
+        let hop = `${route(response.url())} HTTP ${response.status()}`;
+        const location = response.headers().location;
+        if (location && response.status() >= 300 && response.status() < 400) {
+          hop += ` to ${route(new URL(location, response.url()).href)}`;
+        }
+        nav.push(hop);
         if (nav.length > 10) nav.shift();
       }
     });

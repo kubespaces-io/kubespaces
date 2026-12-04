@@ -48,4 +48,7 @@ jobs:
           if [[ -s "$KUBECONFIG" ]]; then
             kubectl -n kubespaces get pods || true
             kubectl get tenants || true
+            # Auth.js logs can include OAuth details. Only emit known type names.
+            kubectl -n kubespaces logs deploy/kubespaces-frontend --tail=100 2>/dev/null |
+              grep -oE '^\[auth\]\[error\] (CallbackRouteError|OAuthCallbackError|InvalidCheck|UnknownAction|JWTSessionError|MissingSecret|UntrustedHost|OAuthAccountNotLinked|Configuration|AccessDenied|OAuthSignInError):' | sort -u || true
           fi
