@@ -1,4 +1,6 @@
 # Production profile: external Postgres, external OIDC, real ingress + TLS.
+deploymentMode: production
+
 postgresql:
   enabled: false
 externalDatabase:

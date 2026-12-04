@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kubespaces-io/kubespaces/api/internal/config"
 )
 
 func TestDecodeJSON(t *testing.T) {
@@ -42,7 +44,7 @@ func TestDecodeJSON(t *testing.T) {
 }
 
 func TestRouterSetsSecurityHeaders(t *testing.T) {
-	router := New(nil, nil, nil, func(next http.Handler) http.Handler { return next }).Router()
+	router := New(nil, nil, nil, func(next http.Handler) http.Handler { return next }, config.TenantResourceDefaults{}).Router()
 	for path, status := range map[string]int{"/healthz": http.StatusOK, "/missing": http.StatusNotFound} {
 		t.Run(path, func(t *testing.T) {
 			w := httptest.NewRecorder()

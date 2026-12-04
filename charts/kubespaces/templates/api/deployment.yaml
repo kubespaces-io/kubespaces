@@ -44,17 +44,24 @@ spec:
               value: {{ include "kubespaces.oidc.issuerUrl" . | quote }}
             - name: KUBESPACES_OIDC_CLIENT_ID
               value: {{ .Values.oidc.clientId | quote }}
+            - name: KUBESPACES_TENANT_DEFAULT_CPU
+              value: {{ .Values.api.tenantResourceDefaults.cpu | quote }}
+            - name: KUBESPACES_TENANT_DEFAULT_MEMORY
+              value: {{ .Values.api.tenantResourceDefaults.memory | quote }}
+            - name: KUBESPACES_TENANT_DEFAULT_STORAGE
+              value: {{ .Values.api.tenantResourceDefaults.storage | quote }}
             {{- with .Values.api.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          # Covers the API's OIDC discovery window (3m) so a slow-starting
-          # Keycloak delays startup instead of tripping the liveness probe.
+          # Database connection and migrations (30s) precede OIDC discovery
+          # retries (3m). Allow both windows plus slack for HTTP startup;
+          # the first of the 50 probes can run immediately (49 x 5s = 245s).
           startupProbe:
             httpGet:
               path: /healthz
               port: http
             periodSeconds: 5
-            failureThreshold: 40
+            failureThreshold: 50
           readinessProbe:
             httpGet:
               path: /healthz

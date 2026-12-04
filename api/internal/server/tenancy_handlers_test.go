@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/kubespaces-io/kubespaces/api/internal/auth"
+	"github.com/kubespaces-io/kubespaces/api/internal/config"
 	"github.com/kubespaces-io/kubespaces/api/internal/store"
 )
 
@@ -89,7 +90,7 @@ func doTenancyHandlerRequest(ts TenancyStore, user *store.User, method, path, bo
 		}
 		authenticate = fakeAuth(claims)
 	}
-	srv := New(newFakeStore(), ts, newFakeCluster(), authenticate)
+	srv := New(newFakeStore(), ts, newFakeCluster(), authenticate, config.TenantResourceDefaults{})
 	req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()

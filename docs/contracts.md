@@ -32,13 +32,22 @@ GitOps / kubectl ─────────────────────
 
 Base path `/api/v1`, JSON. Auth: `Authorization: Bearer <access token>` (JWT,
 validated against OIDC issuer discovery; audience/azp = `kubespaces`).
-Roles from `realm_access.roles`: `kubespaces-admin` (sees all tenants),
-`kubespaces-member` (sees own only, matched on token `sub`/`email` vs owner).
+The OIDC `kubespaces-admin` realm role seeds platform-admin status at first
+sign-in. For returning users, the stored platform-admin flag controls access:
+admins see all tenants, and other users see only their own (matched on token
+`sub`/`email` vs owner). An existing platform admin can grant or revoke stored
+admin status through the admin API. Removing the IdP admin role does not
+revoke an existing platform-admin grant; another platform admin must revoke
+it through the admin API. An admin cannot revoke their own access; to replace
+the sole admin, grant the replacement access first, then have them revoke
+the original grant. The `/me` response reports the effective `kubespaces-admin`
+role.
 
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
 | GET | /healthz | – | 200 `{"status":"ok"}` (no auth) |
 | GET | /api/v1/me | – | `{subject, email, roles}` |
+| POST | /api/v1/admin/users/{id}/admin | `{"isAdmin": true}` or `{"isAdmin": false}` (required) | 200 `{"isAdmin": boolean}`; 403 if caller is not an admin, 409 for self-revocation |
 | GET | /api/v1/tenants | – | `[Tenant]` |
 | POST | /api/v1/tenants | `{name, displayName?, resources?, vcluster?}` | 201 `Tenant` |
 | GET | /api/v1/tenants/{name} | – | `Tenant` |
@@ -46,6 +55,10 @@ Roles from `realm_access.roles`: `kubespaces-admin` (sees all tenants),
 | GET | /api/v1/tenants/{name}/kubeconfig | – | kubeconfig YAML (`text/yaml`) — read from the Secret referenced by CR status |
 
 `Tenant` JSON: `{name, displayName, owner, phase, message, resources{cpu,memory,storage}, createdAt}`
+On create, omitted or empty resource fields use the configured defaults. The
+effective values are stored and sent to the Tenant CR; explicit values must be
+positive Kubernetes resource quantities. Existing tenants and Tenant CRs
+created directly are not changed.
 — `phase` mirrors CR status (`Pending|Provisioning|Ready|Deleting|Failed`);
 API returns `Unknown` if the CR is missing.
 
@@ -61,6 +74,7 @@ Errors: `{"error": "<message>"}` with 400/401/403/404/409/500.
 | KUBESPACES_OIDC_ISSUER_URL | OIDC issuer (discovery) |
 | KUBESPACES_OIDC_CLIENT_ID | expected audience/azp (`kubespaces`) |
 | KUBESPACES_LISTEN_ADDR | default `:8080` |
+| KUBESPACES_TENANT_DEFAULT_CPU / MEMORY / STORAGE | Optional positive host-namespace quota defaults for API-created tenants; empty by default, and quotas include vCluster overhead |
 
 In-cluster kubeconfig is implicit (ServiceAccount).
 
