@@ -3,9 +3,21 @@
 set -euo pipefail
 
 [[ $(kubectl config current-context) == kind-kubespaces ]]
-[[ -z $(kubectl get namespace kubespaces --ignore-not-found -o name) ]]
-[[ -z $(kubectl get crd tenants.kubespaces.io --ignore-not-found -o name) ]]
-[[ -z $(kubectl get namespace kubespaces-tenant-demo --ignore-not-found -o name) ]]
+assert_absent() {
+  local existing
+  # Only a successful lookup with no result means the cluster is clean.
+  if ! existing=$(kubectl get "$@" --ignore-not-found -o name); then
+    echo "Could not check for existing resource: $*" >&2
+    return 1
+  fi
+  if [[ -n $existing ]]; then
+    echo "Expected a clean kind cluster, but found: $existing" >&2
+    return 1
+  fi
+}
+assert_absent namespace kubespaces
+assert_absent crd tenants.kubespaces.io
+assert_absent namespace kubespaces-tenant-demo
 
 umask 077
 scratch=$(mktemp -d)
