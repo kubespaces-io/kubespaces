@@ -8,7 +8,7 @@ system_ns=kubespaces-system
 tenant=upgrade-e2e
 tenant_ns=kubespaces-tenant-$tenant
 marker=upgrade-marker
-port=18443
+port=
 work=$(mktemp -d)
 pf_pid=
 
@@ -20,6 +20,7 @@ stop_forwarding() {
     wait "$pf_pid" 2>/dev/null || true
     pf_pid=
   fi
+  port=
 }
 
 cleanup() {
@@ -69,7 +70,7 @@ guest() {
 }
 
 connect_guest() {
-  local secret_name secret_key
+  local stage=$1 secret_name secret_key attempt pf_rc
   IFS=/ read -r secret_name secret_key <<< "$(secret_ref)"
   test -n "$secret_name"
   test -n "$secret_key"
@@ -77,17 +78,33 @@ connect_guest() {
   host -n "$tenant_ns" get secret "$secret_name" \
     -o "go-template={{index .data \"$secret_key\"}}" | base64 -d > "$work/tenant.kubeconfig"
   test -s "$work/tenant.kubeconfig"
-  host -n "$tenant_ns" port-forward --address 127.0.0.1 "svc/$tenant" "$port:443" >"$work/port-forward.log" 2>&1 &
+  # Start kubectl directly: a background host() call makes $! the wrapper
+  # shell PID, and killing that shell can leave kubectl listening.
+  # Let kubectl choose a free local port for each connection.
+  kubectl --context "$context" -n "$tenant_ns" port-forward --address 127.0.0.1 \
+    "svc/$tenant" :443 >"$work/port-forward.log" 2>&1 &
   pf_pid=$!
   for ((attempt=0; attempt<30; attempt++)); do
-    kill -0 "$pf_pid" 2>/dev/null || break
-    if grep -Fq "Forwarding from 127.0.0.1:$port ->" "$work/port-forward.log" &&
-      guest get namespace kube-system -o name >/dev/null 2>&1; then
+    if ! kill -0 "$pf_pid" 2>/dev/null; then
+      pf_rc=0
+      wait "$pf_pid" || pf_rc=$?
+      pf_pid=
+      echo "$stage: kubectl port-forward exited early (status $pf_rc)" >&2
+      return 1
+    fi
+    if [[ -z "$port" ]]; then
+      port=$(sed -nE 's/^Forwarding from 127\.0\.0\.1:([1-9][0-9]*) -> [0-9]+$/\1/p' "$work/port-forward.log")
+    fi
+    if [[ -n "$port" ]] && guest get namespace kube-system -o name >/dev/null 2>&1; then
       return 0
     fi
     sleep 2
   done
-  echo "Tenant API was not reachable through the served kubeconfig" >&2
+  if [[ -z "$port" ]]; then
+    echo "$stage: kubectl port-forward did not report a loopback listener" >&2
+  else
+    echo "$stage: Tenant API did not answer using the served kubeconfig" >&2
+  fi
   return 1
 }
 
@@ -105,7 +122,7 @@ before_namespace=$(namespace_uid)
 before_secret=$(secret_ref)
 test -n "$before_tenant"
 test -n "$before_namespace"
-connect_guest
+connect_guest "Before upgrade"
 guest -n default create configmap "$marker" --from-literal="tenantUID=$before_tenant"
 marker_uid() { guest -n default get configmap "$marker" -o jsonpath='{.metadata.uid}'; }
 before_marker=$(marker_uid)
@@ -127,7 +144,7 @@ ready
 assert_same "Tenant UID" "$before_tenant" "$(tenant_uid)"
 assert_same "Tenant namespace UID" "$before_namespace" "$(namespace_uid)"
 assert_same "Kubeconfig Secret reference" "$before_secret" "$(secret_ref)"
-connect_guest
+connect_guest "After upgrade"
 assert_same "Guest marker UID" "$before_marker" "$(marker_uid)"
 assert_same "Guest marker data" "$before_tenant" "$(guest -n default get configmap "$marker" -o jsonpath='{.data.tenantUID}')"
 
