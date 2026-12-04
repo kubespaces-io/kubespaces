@@ -4,12 +4,12 @@ Self-service portal for [KubeSpaces](../README.md) — the open control plane
 for virtual Kubernetes tenants. Sign in with Keycloak, create tenants, watch
 them provision, download a kubeconfig when they turn Ready.
 
-Stack: Next.js 15 (app router) · TypeScript · Tailwind CSS v4 ·
+Stack: Next.js 16 (app router) · TypeScript · Tailwind CSS v4 ·
 Auth.js (next-auth v5) with the Keycloak provider (public client, PKCE).
 
 ## Run locally
 
-Prerequisites: Node 22, a reachable Keycloak realm and KubeSpaces API —
+Prerequisites: Node 26 LTS with its bundled npm 11, a reachable Keycloak realm and KubeSpaces API —
 typically port-forwarded from a dev cluster:
 
 ```sh
@@ -24,7 +24,7 @@ Then:
 ```sh
 cp .env.example .env.local
 # fill in AUTH_SECRET:  openssl rand -base64 32
-npm install
+npm ci
 npm run dev
 ```
 

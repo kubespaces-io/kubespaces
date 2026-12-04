@@ -1,10 +1,9 @@
 name: E2E
 
 # Hermetic end-to-end acceptance gate: build the operator locally, load it into
-# a kind cluster, install the chart in operator-only mode (no ghcr images, no
-# Keycloak/Postgres), provision a real Tenant, and verify its vCluster answers
-# through the served kubeconfig. Nothing here touches the network beyond kind
-# itself, so the run is deterministic and self-contained.
+# a kind cluster, install the chart in operator-only mode (no API/frontend or
+# Keycloak/Postgres), and verify that a real tenant answers through its
+# kubeconfig. The operator pulls the pinned vCluster chart and tenant images.
 
 # Docs-only changes don't affect the runtime behavior this gate exercises, so
 # they skip the (expensive) kind provisioning.
@@ -25,24 +24,29 @@ jobs:
       TENANT: e2e
       TENANT_NS: kubespaces-tenant-e2e
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build operator image
         run: docker build -t "$OPERATOR_IMAGE" operator
 
       - name: Create kind cluster
-        uses: helm/kind-action@v1
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: kubespaces-e2e
+          version: v0.33.0
+          kubectl_version: v1.37.3
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 
       - name: Load operator image into kind
         run: kind load docker-image "$OPERATOR_IMAGE" --name kubespaces-e2e
 
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
 
       # Operator-only: the chart carries the CRD, the operator binds the
       # provisioning RBAC. api/frontend/keycloak/postgresql are all off, so the
-      # install has zero external image dependencies.
+      # control-plane install uses only the locally built operator image.
       - name: Install chart (operator-only)
         run: |
           helm install kubespaces charts/kubespaces \
