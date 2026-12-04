@@ -1208,6 +1208,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
         '413':
@@ -1438,17 +1440,19 @@ components:
     TenantVCluster:
       type: object
       additionalProperties: false
+      deprecated: true
+      description: Host-only settings. The self-service API returns 403 when any field is non-empty; configure them on the Tenant CR instead.
       properties:
         version:
           type: string
-          description: vCluster chart version override.
+          description: vCluster chart version override. Host administrators only.
         kubernetesVersion:
           type: string
-          description: Tenant Kubernetes version override.
+          description: Tenant Kubernetes version override. Host administrators only.
         valuesOverrides:
           type: object
           additionalProperties: true
-          description: Helm values, subject to server-side policy. Omit for the default configuration.
+          description: Helm values. Host administrators only.
     CreateTenant:
       type: object
       required:
@@ -1465,7 +1469,9 @@ components:
         resources:
           $ref: '#/components/schemas/TenantResources'
         vcluster:
-          $ref: '#/components/schemas/TenantVCluster'
+          description: Deprecated. Omit it; any non-empty field returns 403.
+          allOf:
+          - $ref: '#/components/schemas/TenantVCluster'
       additionalProperties: false
     Tenant:
       type: object

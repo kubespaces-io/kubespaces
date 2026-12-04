@@ -15,7 +15,6 @@ type TenantSpec struct {
 	DisplayName string
 	Owner       string
 	Resources   map[string]string
-	VCluster    map[string]any
 }
 
 // TenantState is the live state read from a Tenant CR.
@@ -70,9 +69,6 @@ func tenantSpecFields(spec TenantSpec) map[string]any {
 			resources[k] = v
 		}
 		fields["resources"] = resources
-	}
-	if len(spec.VCluster) > 0 {
-		fields["vcluster"] = spec.VCluster
 	}
 	return fields
 }
