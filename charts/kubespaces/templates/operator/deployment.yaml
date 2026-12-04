@@ -171,6 +171,11 @@ rules:
   - apiGroups: ["apps"]
     resources: ["deployments", "replicasets", "statefulsets"]
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  # The reconciler reads the tenant ingress NetworkPolicy even when
+  # operator.tenantIsolation.ingress is off, to remove one it created earlier.
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
   - apiGroups: ["discovery.k8s.io"]
     resources: ["endpointslices"]
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
