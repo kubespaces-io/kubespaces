@@ -123,8 +123,17 @@ jobs:
           test -z "$legacy"
 
       - name: Create Tenant
+        env:
+          ISOLATION_MODE: ${{ matrix.isolation }}
         run: |
-          cat <<'EOF' | kubectl apply -f -
+          cpu=2
+          memory=4Gi
+          # The isolation job adds two test pods beside the tenant control plane.
+          if [[ "$ISOLATION_MODE" == opt-in ]]; then
+            cpu=3
+            memory=5Gi
+          fi
+          cat <<EOF | kubectl apply -f -
           apiVersion: kubespaces.io/v1alpha1
           kind: Tenant
           metadata:
@@ -133,8 +142,8 @@ jobs:
             displayName: E2E acceptance tenant
             owner: ci@kubespaces.io
             resources:
-              cpu: "2"
-              memory: 4Gi
+              cpu: "$cpu"
+              memory: "$memory"
               storage: 10Gi
           EOF
 

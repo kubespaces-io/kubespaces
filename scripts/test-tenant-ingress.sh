@@ -26,6 +26,13 @@ spec:
   containers:
     - name: http
       image: $image
+      resources:
+        requests:
+          cpu: 10m
+          memory: 8Mi
+        limits:
+          cpu: 100m
+          memory: 32Mi
       command:
         - sh
         - -ec
@@ -44,6 +51,13 @@ spec:
   containers:
     - name: client
       image: $image
+      resources:
+        requests:
+          cpu: 10m
+          memory: 8Mi
+        limits:
+          cpu: 100m
+          memory: 32Mi
       command: [sleep, "900"]
 YAML
   kubectl wait -n "$ns" --for=condition=Ready \
