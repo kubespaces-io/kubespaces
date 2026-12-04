@@ -5,6 +5,7 @@ name: E2E
 # Keycloak/Postgres), and verify that a real tenant answers through its
 # kubeconfig in both operator RBAC modes and with opt-in tenant isolation.
 # The operator pulls the pinned vCluster chart and tenant images.
+# A separate job tests an in-place upgrade of a running tenant from v0.9.4.
 
 # Docs-only changes don't affect the runtime behavior this gate exercises, so
 # they skip the (expensive) kind provisioning.
@@ -196,3 +197,41 @@ jobs:
           kubectl get all,networkpolicy -n "$TENANT_NS" || true
           echo "=== events ==="
           kubectl get events -n "$TENANT_NS" --sort-by=.lastTimestamp || true
+
+  local-tenant-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the v0.9.4 chart
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Commit behind the annotated v0.9.4 tag. Never take this from the PR.
+          ref: e7efbaf6c948534c58951de5792647f34c59b055
+          path: .upgrade-baseline
+          persist-credentials: false
+
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: kubespaces-upgrade
+          version: v0.33.0
+          kubectl_version: v1.37.3
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+
+      - name: Build and load candidate operator
+        run: |
+          docker build -t ghcr.io/kubespaces-io/operator:e2e-upgrade operator
+          kind load docker-image ghcr.io/kubespaces-io/operator:e2e-upgrade --name kubespaces-upgrade
+
+      - name: Upgrade a running v0.9.4 tenant
+        run: bash scripts/test-local-tenant-upgrade.sh .upgrade-baseline/charts/kubespaces
