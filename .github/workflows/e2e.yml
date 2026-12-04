@@ -1,10 +1,8 @@
 name: E2E
 
-# Hermetic end-to-end acceptance gate: build the operator locally, load it into
-# a kind cluster, install the chart in operator-only mode (no ghcr images, no
-# Keycloak/Postgres), provision a real Tenant, and verify its vCluster answers
-# through the served kubeconfig. Nothing here touches the network beyond kind
-# itself, so the run is deterministic and self-contained.
+# Two operator-only kind tests: a fresh tenant lifecycle and an upgrade from
+# the pinned last release with an existing tenant. Neither needs Keycloak,
+# PostgreSQL, or registry credentials.
 
 # Docs-only changes don't affect the runtime behavior this gate exercises, so
 # they skip the (expensive) kind provisioning.
@@ -136,3 +134,36 @@ jobs:
           kubectl get all -n "$TENANT_NS" || true
           echo "=== events ==="
           kubectl get events -n "$TENANT_NS" --sort-by=.lastTimestamp || true
+
+  local-tenant-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check out the v0.9.4 chart
+        uses: actions/checkout@v7
+        with:
+          # Commit behind the annotated v0.9.4 tag. Never take this from the PR.
+          ref: e7efbaf6c948534c58951de5792647f34c59b055
+          path: .upgrade-baseline
+          persist-credentials: false
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: kubespaces-upgrade
+
+      - uses: azure/setup-helm@v5
+
+      - name: Build and load candidate operator
+        run: |
+          docker build -t ghcr.io/kubespaces-io/operator:e2e-upgrade operator
+          kind load docker-image ghcr.io/kubespaces-io/operator:e2e-upgrade --name kubespaces-upgrade
+
+      - name: Upgrade a running v0.9.4 tenant
+        run: bash scripts/test-local-tenant-upgrade.sh .upgrade-baseline/charts/kubespaces
