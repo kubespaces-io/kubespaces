@@ -2,13 +2,13 @@ package server
 
 import (
 	"encoding/json"
-	"github.com/kubespaces-io/kubespaces/api/internal/config"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/kubespaces-io/kubespaces/api/internal/config"
 	"sigs.k8s.io/yaml"
 )
 
@@ -73,6 +73,14 @@ func TestOpenAPIRoutesMatchRouter(t *testing.T) {
 			var operation openAPIOperation
 			if err := json.Unmarshal(raw, &operation); err != nil {
 				t.Fatalf("read %s: %v", key, err)
+			}
+			rateLimited, documented := operation.Responses["429"]
+			if strings.HasPrefix(path, "/api/v1/") {
+				if rateLimited.Ref != "#/components/responses/RateLimited" {
+					t.Errorf("authenticated operation lacks the shared 429 response: %s", key)
+				}
+			} else if documented {
+				t.Errorf("public operation incorrectly documents a 429 rate-limit response: %s", key)
 			}
 			if input, ok := operation.RequestBody.Content["application/json"]; ok {
 				jsonOperations++

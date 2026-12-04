@@ -43,6 +43,8 @@ api:
     cpu: ""
     memory: ""
     storage: ""
+    # Require all three configured defaults and reject higher self-service requests.
+    enforceMaximums: false
   # Extra environment variables merged into the container (name/value pairs).
   extraEnv: []
 
@@ -201,6 +203,10 @@ operator:
     repository: ghcr.io/kubespaces-io/operator
     tag: ""
     pullPolicy: IfNotPresent
+  # legacy keeps compatibility; scoped is an opt-in permission envelope for
+  # the pinned OSS vCluster chart and supported Gateway features.
+  rbac:
+    mode: legacy
   # Install the Tenant CRD with the chart (rendered from files/crd-tenants.yaml,
   # synced from operator/config/crd). It carries helm.sh/resource-policy: keep,
   # so it survives `helm uninstall` rather than cascade-deleting every tenant.
@@ -210,6 +216,11 @@ operator:
   # mirror, pinned version baked into the operator release).
   vclusterChartRef: ""      # e.g. oci://ghcr.io/kubespaces-io/charts/vcluster
   vclusterChartVersion: ""  # e.g. 0.35.2
+  # Opt-in: audit or baseline Pod Security and same-namespace ingress.
+  # Install targeted gateway ingress policies before enabling on exposed tenants.
+  tenantIsolation:
+    podSecurity: ""  # "", audit, baseline
+    ingress: false
   # Tenant API exposure: the operator creates a per-tenant TLSRoute (SNI
   # passthrough) + ReferenceGrant on this Gateway and exposes each tenant's
   # API server at <tenant>.api.<domain>. Requires a Gateway with a TLS

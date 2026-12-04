@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -67,6 +68,12 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	// API callers, including realm admins, do not have host Kubernetes RBAC.
+	// Only the host operator may override the vCluster chart and its versions.
+	if req.VCluster != nil && req.VCluster.hasOverrides() {
+		respondError(w, http.StatusForbidden, "vcluster configuration is available only through a host administrator's Tenant resource")
+		return
+	}
 	if err := ValidateTenantName(req.Name); err != nil {
 		respondError(w, http.StatusBadRequest, err.Error())
 		return
@@ -88,7 +95,7 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 		if *item.value == "" {
 			*item.value = item.fallback
 		}
-		if *item.value == "" {
+		if *item.value == "" && !defaults.EnforceMaximums {
 			continue
 		}
 		quantity, err := resource.ParseQuantity(*item.value)
@@ -96,13 +103,24 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 			respondError(w, http.StatusBadRequest, "resources."+item.field+" must be a positive Kubernetes resource quantity")
 			return
 		}
+		if defaults.EnforceMaximums {
+			maximum, err := resource.ParseQuantity(item.fallback)
+			if err != nil || maximum.Sign() <= 0 {
+				respondInternal(w, "validate tenant quota policy", fmt.Errorf("invalid configured maximum for %s", item.field))
+				return
+			}
+			if quantity.Cmp(maximum) > 0 {
+				respondError(w, http.StatusBadRequest, "resources."+item.field+" exceeds the configured tenant quota maximum ("+maximum.String()+")")
+				return
+			}
+		}
 	}
 
 	if *req.Resources == (TenantResources{}) {
 		req.Resources = nil
 	}
 
-	spec, err := json.Marshal(tenantSpec{Resources: req.Resources, VCluster: req.VCluster})
+	spec, err := json.Marshal(tenantSpec{Resources: req.Resources})
 	if err != nil {
 		respondInternal(w, "marshal tenant spec", err)
 		return
@@ -150,19 +168,6 @@ func crSpec(req createTenantRequest, owner string) k8s.TenantSpec {
 		setIfNotEmpty(spec.Resources, "cpu", req.Resources.CPU)
 		setIfNotEmpty(spec.Resources, "memory", req.Resources.Memory)
 		setIfNotEmpty(spec.Resources, "storage", req.Resources.Storage)
-	}
-	if req.VCluster != nil {
-		vc := map[string]any{}
-		if req.VCluster.Version != "" {
-			vc["version"] = req.VCluster.Version
-		}
-		if req.VCluster.KubernetesVersion != "" {
-			vc["kubernetesVersion"] = req.VCluster.KubernetesVersion
-		}
-		if len(req.VCluster.ValuesOverrides) > 0 {
-			vc["valuesOverrides"] = req.VCluster.ValuesOverrides
-		}
-		spec.VCluster = vc
 	}
 	return spec
 }

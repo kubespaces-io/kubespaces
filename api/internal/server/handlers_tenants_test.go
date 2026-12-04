@@ -457,3 +457,95 @@ func TestCreateTenantRejectsInvalidResourceBeforeWriting(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateTenantEnforcesConfiguredResourceMaximums(t *testing.T) {
+	for _, tt := range []struct {
+		name, fields string
+		enforce      bool
+		wantCode     int
+		want         TenantResources
+		errorField   string
+	}{
+		{"omitted", "", true, http.StatusCreated, TenantResources{CPU: "3", Memory: "8Gi", Storage: "20Gi"}, ""},
+		{"empty falls back", `,"resources":{"memory":""}`, true, http.StatusCreated, TenantResources{CPU: "3", Memory: "8Gi", Storage: "20Gi"}, ""},
+		{"equivalent units", `,"resources":{"cpu":"3000m","memory":"8192Mi","storage":"20480Mi"}`, true, http.StatusCreated, TenantResources{CPU: "3000m", Memory: "8192Mi", Storage: "20480Mi"}, ""},
+		{"below ceiling", `,"resources":{"cpu":"2"}`, true, http.StatusCreated, TenantResources{CPU: "2", Memory: "8Gi", Storage: "20Gi"}, ""},
+		{"cpu over", `,"resources":{"cpu":"3001m"}`, true, http.StatusBadRequest, TenantResources{}, "cpu"},
+		{"memory over", `,"resources":{"memory":"8193Mi"}`, true, http.StatusBadRequest, TenantResources{}, "memory"},
+		{"storage over", `,"resources":{"storage":"20481Mi"}`, true, http.StatusBadRequest, TenantResources{}, "storage"},
+		{"opt-out permits higher", `,"resources":{"cpu":"4"}`, false, http.StatusCreated, TenantResources{CPU: "4", Memory: "8Gi", Storage: "20Gi"}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fs, fc := newFakeStore(), newFakeCluster()
+			defaults := config.TenantResourceDefaults{CPU: "3", Memory: "8Gi", Storage: "20Gi", EnforceMaximums: tt.enforce}
+			router := New(fs, newAdminTestTenancy(), fc, fakeAuth(memberClaims), defaults).Router()
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/tenants", strings.NewReader(`{"name":"team-defaults"`+tt.fields+`}`))
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status = %d, want %d; body %s", rec.Code, tt.wantCode, rec.Body.String())
+			}
+			if tt.errorField != "" {
+				if !strings.Contains(rec.Body.String(), "resources."+tt.errorField+" exceeds") {
+					t.Errorf("unexpected response: %s", rec.Body.String())
+				}
+				if len(fs.tenants) != 0 || fc.createdSpec != nil {
+					t.Fatal("over-limit tenant was written")
+				}
+				return
+			}
+			var resp TenantResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			if resp.Resources != tt.want {
+				t.Errorf("resources = %+v, want %+v", resp.Resources, tt.want)
+			}
+		})
+	}
+}
+
+func TestCreateTenantRejectsHostOnlyVClusterSettings(t *testing.T) {
+	fields := []string{
+		`"version":"0.35.2"`,
+		`"kubernetesVersion":"v1.36.0"`,
+		`"valuesOverrides":{"replicaCount":1}`,
+	}
+	callers := map[string]*auth.Claims{
+		"realm admin": adminClaims,
+		"member":      memberClaims,
+		"no role":     {Subject: "oidc-user"},
+	}
+	for role, claims := range callers {
+		for _, field := range fields {
+			t.Run(role+"/"+field, func(t *testing.T) {
+				fs, fc := newFakeStore(), newFakeCluster()
+				rec := doRequest(t, claims, fs, fc, http.MethodPost, "/api/v1/tenants",
+					`{"name":"team-a","vcluster":{`+field+`}}`)
+				if rec.Code != http.StatusForbidden {
+					t.Fatalf("status = %d, want 403; body %s", rec.Code, rec.Body.String())
+				}
+				if len(fs.tenants) != 0 || len(fc.states) != 0 || len(fs.auditEntries) != 0 {
+					t.Fatal("forbidden request wrote tenant state")
+				}
+			})
+		}
+	}
+}
+
+func TestCreateTenantAllowsEmptyVClusterBlock(t *testing.T) {
+	for _, block := range []string{`null`, `{}`, `{"valuesOverrides":{}}`} {
+		t.Run(block, func(t *testing.T) {
+			fs, fc := newFakeStore(), newFakeCluster()
+			rec := doRequest(t, memberClaims, fs, fc, http.MethodPost, "/api/v1/tenants",
+				`{"name":"team-a","vcluster":`+block+`}`)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("status = %d, want 201; body %s", rec.Code, rec.Body.String())
+			}
+			spec := fs.tenants["team-a"].Spec
+			if len(spec) == 0 || strings.Contains(string(spec), "vcluster") {
+				t.Fatalf("unexpected stored spec: %s", spec)
+			}
+		})
+	}
+}

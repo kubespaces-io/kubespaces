@@ -49,7 +49,7 @@ role.
 | GET | /api/v1/me | – | `{subject, email, roles}` |
 | POST | /api/v1/admin/users/{id}/admin | `{"isAdmin": true}` or `{"isAdmin": false}` (required) | 200 `{"isAdmin": boolean}`; 403 if caller is not an admin, 409 for self-revocation |
 | GET | /api/v1/tenants | – | `[Tenant]` |
-| POST | /api/v1/tenants | `{name, displayName?, resources?, vcluster?}` | 201 `Tenant` |
+| POST | /api/v1/tenants | `{name, displayName?, resources?}` | 201 `Tenant` |
 | GET | /api/v1/tenants/{name} | – | `Tenant` |
 | DELETE | /api/v1/tenants/{name} | – | 202 |
 | GET | /api/v1/tenants/{name}/kubeconfig | – | kubeconfig YAML (`text/yaml`) — read from the Secret referenced by CR status |
@@ -57,10 +57,18 @@ role.
 `Tenant` JSON: `{name, displayName, owner, phase, message, resources{cpu,memory,storage}, createdAt}`
 On create, omitted or empty resource fields use the configured defaults. The
 effective values are stored and sent to the Tenant CR; explicit values must be
-positive Kubernetes resource quantities. Existing tenants and Tenant CRs
+positive Kubernetes resource quantities. If maximum enforcement is enabled,
+all three defaults must be configured and values above them return 400.
+Existing tenants and Tenant CRs
 created directly are not changed.
 — `phase` mirrors CR status (`Pending|Provisioning|Ready|Deleting|Failed`);
 API returns `Unknown` if the CR is missing.
+
+Tenant creation uses the vCluster and Kubernetes versions selected by the
+platform operator. Non-empty `vcluster` settings submitted over HTTP return
+403, even for an OIDC `kubespaces-admin`. A trusted host administrator can
+configure these settings through Kubernetes on the cluster-scoped
+[Tenant CR](reference/tenant-crd.md). The HTTP API has no Tenant update route.
 
 Errors: `{"error": "<message>"}` with 400/401/403/404/409/500.
 
@@ -75,6 +83,7 @@ Errors: `{"error": "<message>"}` with 400/401/403/404/409/500.
 | KUBESPACES_OIDC_CLIENT_ID | expected audience/azp (`kubespaces`) |
 | KUBESPACES_LISTEN_ADDR | default `:8080` |
 | KUBESPACES_TENANT_DEFAULT_CPU / MEMORY / STORAGE | Optional positive host-namespace quota defaults for API-created tenants; empty by default, and quotas include vCluster overhead |
+| KUBESPACES_TENANT_ENFORCE_QUOTA_MAXIMUMS | Require and enforce all three defaults as per-tenant API quota ceilings; default `false` |
 
 In-cluster kubeconfig is implicit (ServiceAccount).
 

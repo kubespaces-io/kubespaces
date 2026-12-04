@@ -3,7 +3,8 @@ name: E2E
 # Hermetic end-to-end acceptance gate: build the operator locally, load it into
 # a kind cluster, install the chart in operator-only mode (no API/frontend or
 # Keycloak/Postgres), and verify that a real tenant answers through its
-# kubeconfig. The operator pulls the pinned vCluster chart and tenant images.
+# kubeconfig in both operator RBAC modes and with opt-in tenant isolation.
+# The operator pulls the pinned vCluster chart and tenant images.
 
 # Docs-only changes don't affect the runtime behavior this gate exercises, so
 # they skip the (expensive) kind provisioning.
@@ -17,12 +18,28 @@ on:
 
 jobs:
   tenant-lifecycle:
+    name: ${{ matrix.check_name }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rbac_mode: legacy
+            isolation: default
+            check_name: tenant-lifecycle
+          - rbac_mode: scoped
+            isolation: default
+            check_name: tenant-lifecycle (scoped RBAC)
+          - rbac_mode: legacy
+            isolation: opt-in
+            check_name: tenant-lifecycle (isolation)
     env:
       OPERATOR_IMAGE: ghcr.io/kubespaces-io/operator:e2e
       TENANT: e2e
       TENANT_NS: kubespaces-tenant-e2e
+      RBAC_MODE: ${{ matrix.rbac_mode }}
+      TENANT_ISOLATION: ${{ matrix.isolation }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -49,17 +66,33 @@ jobs:
       # control-plane install uses only the locally built operator image.
       - name: Install chart (operator-only)
         run: |
+          isolation_flags=()
+          if [[ "$TENANT_ISOLATION" == "opt-in" ]]; then
+            isolation_flags+=(--set operator.tenantIsolation.podSecurity=audit)
+            isolation_flags+=(--set operator.tenantIsolation.ingress=true)
+          fi
           helm install kubespaces charts/kubespaces \
             --namespace kubespaces-system --create-namespace \
             --set operator.enabled=true \
+            --set-string operator.rbac.mode="$RBAC_MODE" \
             --set operator.image.repository=ghcr.io/kubespaces-io/operator \
             --set operator.image.tag=e2e \
             --set operator.image.pullPolicy=Never \
+            "${isolation_flags[@]}" \
             --set api.enabled=false \
             --set frontend.enabled=false \
             --set keycloak.enabled=false \
             --set postgresql.enabled=false \
             --wait --timeout 5m
+
+      - name: Verify the scoped binding is selected
+        if: matrix.rbac_mode == 'scoped'
+        run: |
+          role=$(kubectl get clusterrolebinding kubespaces-operator-scoped \
+            -o jsonpath='{.roleRef.name}')
+          test "$role" = kubespaces-operator-scoped
+          legacy=$(kubectl get clusterrolebinding kubespaces-operator --ignore-not-found -o name)
+          test -z "$legacy"
 
       - name: Create Tenant
         run: |
@@ -82,6 +115,29 @@ jobs:
           kubectl wait tenant/"$TENANT" \
             --for=jsonpath='{.status.phase}'=Ready \
             --timeout=10m
+
+      - name: Verify tenant namespace isolation resources
+        if: matrix.isolation == 'opt-in'
+        run: |
+          set -euo pipefail
+          tenant_uid=$(kubectl get tenant "$TENANT" -o jsonpath='{.metadata.uid}')
+          test -n "$tenant_uid"
+          kubectl get namespace "$TENANT_NS" -o json | jq -e --arg uid "$tenant_uid" '
+            any(.metadata.ownerReferences[]?; .controller == true and .uid == $uid)
+            and .metadata.labels["pod-security.kubernetes.io/audit"] == "restricted"
+            and .metadata.labels["pod-security.kubernetes.io/warn"] == "restricted"
+            and (.metadata.labels | has("pod-security.kubernetes.io/enforce") | not)
+          '
+          # Default kind networking is not a NetworkPolicy enforcement test.
+          # Verify the stored policy scope, not traffic behavior.
+          kubectl get networkpolicy kubespaces-tenant-ingress -n "$TENANT_NS" -o json |
+            jq -e --arg uid "$tenant_uid" '
+              any(.metadata.ownerReferences[]?; .controller == true and .uid == $uid)
+              and .spec.podSelector == {}
+              and .spec.policyTypes == ["Ingress"]
+              and .spec.ingress == [{"from": [{"podSelector": {}}]}]
+              and ((.spec.egress // []) | length == 0)
+            '
 
       - name: Verify vCluster answers through served kubeconfig
         run: |
@@ -137,6 +193,6 @@ jobs:
           echo "=== tenant ==="
           kubectl get tenant "$TENANT" -o yaml || true
           echo "=== tenant namespace ==="
-          kubectl get all -n "$TENANT_NS" || true
+          kubectl get all,networkpolicy -n "$TENANT_NS" || true
           echo "=== events ==="
           kubectl get events -n "$TENANT_NS" --sort-by=.lastTimestamp || true

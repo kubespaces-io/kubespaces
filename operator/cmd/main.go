@@ -78,12 +78,20 @@ func main() {
 		setupLog.Info("tenant app exposure disabled (set KUBESPACES_APPS_GATEWAY_NAMESPACE, KUBESPACES_APPS_GATEWAY_NAME, KUBESPACES_APPS_DOMAIN and KUBESPACES_APPS_CLUSTER_ISSUER to enable)")
 	}
 
+	isolation, err := controller.IsolationConfigFromEnv()
+	if err != nil {
+		setupLog.Error(err, "invalid tenant isolation configuration")
+		os.Exit(1)
+	}
+	setupLog.Info("tenant isolation profile", "podSecurity", isolation.PodSecurity, "ingress", isolation.Ingress)
+
 	if err := (&controller.TenantReconciler{
 		Client:      mgr.GetClient(),
 		Scheme:      mgr.GetScheme(),
 		Provisioner: provisioner.NewHelmProvisioner(mgr.GetConfig()),
 		Networking:  networking,
 		Apps:        apps,
+		Isolation:   isolation,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Tenant")
 		os.Exit(1)

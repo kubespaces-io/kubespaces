@@ -94,6 +94,8 @@ spec:
               value: {{ .Values.api.tenantResourceDefaults.memory | quote }}
             - name: KUBESPACES_TENANT_DEFAULT_STORAGE
               value: {{ .Values.api.tenantResourceDefaults.storage | quote }}
+            - name: KUBESPACES_TENANT_ENFORCE_QUOTA_MAXIMUMS
+              value: {{ .Values.api.tenantResourceDefaults.enforceMaximums | quote }}
             {{- with .Values.api.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

@@ -37,7 +37,7 @@ Verify the chart signature before installing — see
 | Web portal | ✅ | — |
 | Tenant operator | opt-in (`operator.enabled=true`) | enable it; it is the product |
 | PostgreSQL | ✅ built-in StatefulSet, official `postgres` image | point at managed Postgres: `postgresql.enabled=false` + `externalDatabase.*` |
-| Keycloak | ✅ built-in, **dev mode**, realm auto-imported | bring your own OIDC: `keycloak.enabled=false` + `oidc.*` — the bundled instance is for evaluation only |
+| Keycloak | ✅ built-in, **dev mode**, realm auto-imported | [bring your own Keycloak](#external-keycloak-for-production) — the bundled instance is for evaluation only |
 
 There are **no Bitnami subcharts** — the built-ins are minimal StatefulSets
 on official images, designed to be swapped out, not scaled up.
@@ -67,7 +67,7 @@ In the Keycloak admin console, edit the client configured by
 Keep the client public, PKCE set to S256, and the device grant enabled if
 you use the CLI. Do not delete the realm to apply this change. If
 `keycloak.enabled=false`, make the equivalent client changes in your external
-identity provider; Helm does not manage that realm.
+Keycloak realm; Helm does not manage it.
 
 ## Profiles
 
@@ -77,6 +77,132 @@ The `examples/` directory ships three values profiles:
 - `values-gke-test.yaml` — a real cluster with tenant API + app exposure
   enabled (the configuration the E2E suite runs against)
 - `values-production.yaml` — external Postgres, external OIDC, real ingress
+
+## External Keycloak for production
+
+The production profile expects an independently operated Keycloak. The
+KubeSpaces chart does not install its Operator, create its realm, or migrate
+users and sessions from the evaluation instance. These steps document the
+Keycloak integration, not compatibility with other OIDC providers.
+
+### Deploy and operate Keycloak separately
+
+Use the upstream [Keycloak Operator installation guide](https://www.keycloak.org/operator/installation)
+and [basic deployment guide](https://www.keycloak.org/operator/basic-deployment).
+Select a supported version, keep the Operator and its CRDs aligned, and
+test upgrades before applying them to production. Provision a supported,
+persistent database for Keycloak separately from the KubeSpaces application
+database. Neither the Keycloak Operator nor the KubeSpaces chart provisions
+that Keycloak database. The team operating Keycloak is responsible for credentials, backups,
+restore tests, and upgrades.
+
+Configure a stable HTTPS Keycloak hostname with a trusted certificate. Confirm
+that your ingress or reverse proxy is configured for the chosen TLS termination
+mode and restrict administrative routes separately from public login endpoints.
+See the upstream [production guidance](https://www.keycloak.org/server/configuration-production).
+The browser, CLI, frontend and API must all resolve and trust the same realm
+issuer. Discovery must return that exact issuer and reachable endpoints; do not
+substitute a cluster-only Service URL for the issuer in the pods.
+
+### Configure the realm and KubeSpaces
+
+1. Create a realm and an OpenID Connect client matching `oidc.clientId`. In
+   Keycloak, turn **Client authentication** off (public client), enable
+   **Standard flow** (authorization code) for the portal, require S256 PKCE,
+   and leave **Direct access grants** off. The frontend uses PKCE and state and
+   does not send a client secret. Enable **OAuth 2.0 Device Authorization Grant**
+   on the same client if the CLI will be used; it does not need a portal callback.
+2. Register the exact **Valid redirect URI**
+   `https://kubespaces.example.com/api/auth/callback/keycloak` and **Web origin**
+   `https://kubespaces.example.com`, replacing the example origin with the one
+   users actually visit. Do not use wildcard callbacks or web origins. Make sure
+   the portal hostname and certificate agree with `frontend.publicUrl`, and
+   that the proxy routes `/api/auth` to the frontend.
+3. Create the KubeSpaces realm roles. A new realm does not have them; the
+   chart creates them only in the bundled realm. Under **Realm roles**, create
+   `kubespaces-admin` and `kubespaces-member` with exactly these names. The
+   API matches `kubespaces-admin` literally; `kubespaces-member` keeps the
+   realm aligned with the bundled one.
+4. Check what Keycloak puts in the **access token**. The API verifies the token
+   against the configured issuer and accepts it only when its `aud` contains
+   `oidc.clientId` or its `azp` equals that ID. A public client normally uses
+   the latter; if using an audience mapper, scope it to this client. The API
+   reads roles only from the access token's `realm_access.roles` claim. Make
+   sure the client's scopes include a **User Realm Role** mapper with
+   **Token Claim Name** `realm_access.roles` and **Add to access token** on
+   (Keycloak's default `roles` client scope provides it). Roles placed only in
+   the ID token, in `resource_access`, or under another claim name are ignored.
+5. Assign `kubespaces-admin` only to an intended bootstrap administrator
+   before their first KubeSpaces sign-in. The API reads the role when it first
+   creates the user record; existing platform admin status and
+   organization/project membership are managed in KubeSpaces, not
+   synchronized from later Keycloak role changes. Assign `kubespaces-member`
+   to the test member so the CLI smoke test below can show the mapping works:
+   `kubespaces whoami` lists the token's realm roles, plus `kubespaces-admin`
+   when the account is a platform admin.
+
+Start with `examples/values-production.yaml` and substitute your database,
+Secret, and entry point settings. Add the following settings or confirm that
+the profile already supplies the matching values:
+
+```yaml
+deploymentMode: production
+operator:
+  enabled: true
+keycloak:
+  enabled: false
+oidc:
+  issuerUrl: https://auth.example.com/realms/kubespaces
+  clientId: kubespaces
+frontend:
+  publicUrl: https://kubespaces.example.com
+  existingSecret: kubespaces-portal-auth  # key: auth-secret; shared across replicas
+```
+
+Create the referenced frontend Secret before installing. It is the Auth.js
+session secret, not a Keycloak client secret. Use the same issuer and client
+ID in the CLI; use the API endpoint published by your deployment as
+`--server`.
+
+### Smoke test before handing over
+
+Use a non-production environment with a test member and a separate bootstrap
+administrator. Before handover, repeat steps 1, 3 and 4 against the production
+hostnames with dedicated test accounts, since production can differ in issuer,
+client settings, or routing. Run step 5 there only with a disposable tenant.
+These checks are a runbook, not evidence that a deployment has passed them.
+
+1. Verify the Keycloak Operator reports the Keycloak resource ready, the
+   database is reachable, and issuer discovery succeeds over trusted HTTPS
+   from the browser, CLI host, and KubeSpaces pods:
+   `https://auth.example.com/realms/kubespaces/.well-known/openid-configuration`.
+   Confirm the discovery document's `issuer` matches `oidc.issuerUrl` exactly.
+2. Render the chart with your Helm values and verify no bundled Keycloak
+   resources appear, the API and frontend use the external issuer and client
+   ID, and the callback is routed to the frontend. Install and confirm the API,
+   portal, and tenant operator deployments become ready.
+3. In a fresh browser session, sign in as the member from the canonical portal
+   origin. Confirm that Keycloak returns you to the portal and that the tenant
+   list loads. Sign out; repeat as the bootstrap administrator and confirm
+   that admin-only actions are available only to the intended account.
+4. In an isolated test CLI profile, run:
+
+   ```bash
+   export XDG_CONFIG_HOME="$(mktemp -d)"  # run both commands in a test shell
+   kubespaces login --server https://kubespaces.example.com \
+     --issuer https://auth.example.com/realms/kubespaces --client-id kubespaces
+   kubespaces whoami --server https://kubespaces.example.com
+   ```
+
+   Pass `--server` to `whoami` as well: `KUBESPACES_CLI_SERVER` overrides the
+   saved config, and the temporary `XDG_CONFIG_HOME` does not clear it.
+   Finish the device prompt and confirm that `whoami` reports the test user's
+   identity and expected KubeSpaces role. A successful device prompt alone
+   does not verify that the API accepts the access token. Remove the temporary
+   profile after the test; it contains the device-flow credentials.
+5. Where tenant provisioning is enabled, create a disposable tenant as an
+   authorized test user, confirm the operator marks it ready and kubeconfig
+   access works, then delete it and verify cleanup.
 
 ## Enabling tenant exposure
 
