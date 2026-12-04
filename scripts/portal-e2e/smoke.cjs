@@ -17,16 +17,38 @@ async function main() {
   const browser = await chromium.launch({ executablePath: CHROME_BIN });
   let phase = "loading portal";
   let forward;
+  let page;
+  const nav = [];
+  function route(url) {
+    const { origin, pathname } = new URL(url);
+    if (origin === KEYCLOAK_URL) {
+      return pathname.endsWith("/protocol/openid-connect/auth") ? "Keycloak authorize" : "Keycloak";
+    }
+    if (origin !== PORTAL_URL) return "other origin";
+    if (pathname.startsWith("/api/auth/error")) return "portal auth error";
+    if (pathname.startsWith("/api/auth/callback/")) return "portal OIDC callback";
+    if (pathname === "/dashboard") return "portal dashboard";
+    return "portal";
+  }
   try {
-    const page = await browser.newPage({ acceptDownloads: true });
+    page = await browser.newPage({ acceptDownloads: true });
+    page.on("response", (response) => {
+      if (response.request().isNavigationRequest()) {
+        nav.push(`${route(response.url())} HTTP ${response.status()}`);
+        if (nav.length > 10) nav.shift();
+      }
+    });
     page.setDefaultTimeout(30_000);
     await page.goto(PORTAL_URL);
+    phase = "following the portal redirect to Keycloak";
     await page.getByRole("button", { name: /Sign in with Keycloak/ }).click();
-    phase = "signing in through Keycloak";
-    await page.waitForURL(`${KEYCLOAK_URL}/auth/realms/kubespaces/**`);
+    await page.waitForURL((url) => url.origin === KEYCLOAK_URL && url.pathname.startsWith("/auth/realms/kubespaces/"));
+    phase = "filling the Keycloak sign-in form";
     await page.locator("#username").fill("portal-smoke");
     await page.locator("#password").fill(SMOKE_PASSWORD);
-    await page.locator("#kc-login").click();
+    phase = "submitting the Keycloak sign-in form";
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    phase = "returning from Keycloak to the signed-in dashboard";
     await page.waitForURL(`${PORTAL_URL}/dashboard`);
     console.log("Browser sign-in with bundled Keycloak passed.");
 
@@ -81,6 +103,9 @@ async function main() {
     throw new Error("Tenant resources remained after deletion");
   } catch (error) {
     // Don't print browser URLs, traffic, or action logs: they may carry OIDC material.
+    if (page) {
+      console.error(`Navigation summary: ${nav.join(" → ") || "none observed"}; ended at ${route(page.url())}`);
+    }
     throw new Error(`Smoke test failed while ${phase}: ${error.name}`);
   } finally {
     forward?.kill();

@@ -52,6 +52,16 @@ kubectl -n kubespaces port-forward --address 127.0.0.1 svc/kubespaces-frontend 8
 pids+=("$!")
 curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$KEYCLOAK_URL/auth/realms/kubespaces/.well-known/openid-configuration" |
   jq -e --arg issuer "$KEYCLOAK_URL/auth/realms/kubespaces" '.issuer == $issuer' >/dev/null
+# Verify discovery from the actual portal pod as well as from the browser host.
+kubectl -n kubespaces exec deployment/kubespaces-frontend -- node -e '
+  const issuer = process.env.AUTH_KEYCLOAK_ISSUER;
+  fetch(issuer + "/.well-known/openid-configuration", { signal: AbortSignal.timeout(10000) })
+    .then(async (r) => {
+      if (!r.ok || (await r.json()).issuer !== issuer) throw new Error("issuer mismatch");
+      console.log("The portal pod reached the configured OIDC issuer.");
+    })
+    .catch(() => { console.error("The portal pod could not verify OIDC discovery."); process.exitCode = 1; });
+'
 curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$PORTAL_URL/" >/dev/null
 printf '{"username":"portal-smoke","enabled":true,"email":"portal-smoke@example.invalid","emailVerified":true,"firstName":"Portal","lastName":"Smoke","credentials":[{"type":"password","value":"%s","temporary":false}]}\n' "$SMOKE_PASSWORD" |
   kubectl -n kubespaces exec -i statefulset/kubespaces-keycloak -- sh -ec '
