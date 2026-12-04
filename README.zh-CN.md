@@ -30,7 +30,7 @@
 |------|------|------|
 | 后端 API | `api/` | Go · chi · pgx · OIDC。认证、租户 CRUD → Tenant CR、kubeconfig |
 | Operator | `operator/` | Go · controller-runtime。唯一的置备器：Tenant CR → vCluster |
-| 前端 | `frontend/` | Next.js 15 · Auth.js（Keycloak）。自助服务门户 |
+| 前端 | `frontend/` | Next.js 16 · Auth.js（Keycloak）。自助服务门户 |
 | CLI | `cli/` | Go · cobra。`kubespaces` —— 设备码登录、租户 CRUD、kubeconfig |
 | Chart | `charts/kubespaces/` | 产品本体：一条 `helm install` 部署所有组件 |
 
@@ -45,7 +45,7 @@
 │   ├── api/v1alpha1/          #   Tenant 类型（CRD 的事实来源）
 │   ├── config/                #   生成的 CRD + RBAC（make manifests）
 │   └── internal/              #   controller（reconciler）、provisioner（通过 Helm SDK 部署 vCluster）
-├── frontend/                  # 自助服务门户 —— Next.js 15 + Auth.js（Keycloak）
+├── frontend/                  # 自助服务门户 —— Next.js 16 + Auth.js（Keycloak）
 │   └── src/                   #   app router、components、hooks、lib
 ├── cli/                       # kubespaces CLI —— Go（cobra），OIDC 设备码登录
 │   ├── cmd/kubespaces/        #   入口
