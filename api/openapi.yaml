@@ -1112,6 +1112,10 @@ paths:
       - Tenants
       operationId: createTenant
       summary: Create a virtual Kubernetes tenant
+      description: >-
+        Omitted resource quantities use deployment-configured defaults, if any.
+        If the deployment enforces quota maximums, values above the configured
+        defaults are rejected with HTTP 400.
       requestBody:
         required: true
         content:

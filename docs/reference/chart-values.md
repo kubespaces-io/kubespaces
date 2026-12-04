@@ -11,7 +11,7 @@ profiles (kind demo, GKE test, production).
 ```yaml
 api:
   image: {repository: ghcr.io/kubespaces-io/api, tag: "", pullPolicy: IfNotPresent}
-  tenantResourceDefaults: {cpu: "", memory: "", storage: ""}
+  tenantResourceDefaults: {cpu: "", memory: "", storage: "", enforceMaximums: false}
 
 frontend:
   image: {repository: ghcr.io/kubespaces-io/frontend, tag: ""}
@@ -30,8 +30,13 @@ request omits those fields. Each field is opt-in: an empty value leaves the
 corresponding quota unset unless the caller requests it. Configured values
 must be positive Kubernetes quantities and cover the entire host tenant
 namespace, including the vCluster control plane, CoreDNS, and backing
-storage, as well as workload headroom. These defaults are not maximums; a
-caller can request a different positive quota. This setting does not affect
+storage, as well as workload headroom. With the default `enforceMaximums: false`,
+a caller can request a different positive quota. Set `enforceMaximums: true`
+to require all three defaults at API startup and reject requests above any of
+them. Omitted values still use the defaults, and callers may request smaller
+quotas. Make sure both a default and any smaller quota you request can
+accommodate the chosen vCluster profile. This is a per-tenant limit, not a
+limit on the combined resources across tenants. Neither setting changes
 existing tenants or CRs created directly with Kubernetes.
 
 ## Data & identity
