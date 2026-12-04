@@ -2,7 +2,14 @@
 # Run only against the dedicated disposable kind cluster, never the active context.
 set -euo pipefail
 
-baseline_chart=${1:?usage: test-local-tenant-upgrade.sh BASELINE_CHART}
+baseline_chart=${1:?usage: test-local-tenant-upgrade.sh BASELINE_CHART [legacy|scoped]}
+rbac_mode=${2:-legacy}
+rbac_flags=()
+case "$rbac_mode" in
+  legacy) ;; # Keep exercising the candidate chart's default.
+  scoped) rbac_flags+=(--set-string operator.rbac.mode=scoped) ;;
+  *) echo "Expected legacy or scoped RBAC mode" >&2; exit 2 ;;
+esac
 context=kind-kubespaces-upgrade
 system_ns=kubespaces-system
 tenant=upgrade-e2e
@@ -45,6 +52,20 @@ common=(--kube-context "$context" --namespace "$system_ns" --wait --timeout 5m
 baseline_tag='0.9.4@sha256:397bc9c1fe45c17ced00a785d9a7e746f2dfb4c6d6d9eba90556bf67ebccca30'
 helm install kubespaces "$baseline_chart" --create-namespace "${common[@]}" \
   --set-string "operator.image.tag=$baseline_tag" --set operator.image.pullPolicy=IfNotPresent
+
+assert_binding_role() {
+  local binding=$1 expected=$2 role
+  role=$(host get clusterrolebinding "$binding" -o jsonpath='{.roleRef.name}')
+  if [[ "$role" != "$expected" ]]; then
+    echo "$binding does not reference the expected ClusterRole ($expected)" >&2
+    return 1
+  fi
+}
+
+# Confirm the starting state really is legacy before opting in to scoped RBAC.
+if [[ "$rbac_mode" == scoped ]]; then
+  assert_binding_role kubespaces-operator cluster-admin
+fi
 
 host apply -f - <<EOF_TENANT
 apiVersion: kubespaces.io/v1alpha1
@@ -130,9 +151,21 @@ test -n "$before_marker"
 stop_forwarding
 
 helm upgrade kubespaces charts/kubespaces --reset-values "${common[@]}" \
-  --set-string operator.image.tag=e2e-upgrade --set operator.image.pullPolicy=Never
+  --set-string operator.image.tag=e2e-upgrade --set operator.image.pullPolicy=Never "${rbac_flags[@]}"
 host -n "$system_ns" rollout status deployment/kubespaces-operator --timeout=5m
 test "$(host -n "$system_ns" get deployment kubespaces-operator -o jsonpath='{.spec.template.spec.containers[?(@.name=="operator")].image}')" = ghcr.io/kubespaces-io/operator:e2e-upgrade
+
+if [[ "$rbac_mode" == scoped ]]; then
+  assert_binding_role kubespaces-operator-scoped kubespaces-operator-scoped
+  subject=$(host get clusterrolebinding kubespaces-operator-scoped \
+    -o jsonpath='{.subjects[0].kind}/{.subjects[0].namespace}/{.subjects[0].name}')
+  test "$subject" = "ServiceAccount/$system_ns/kubespaces-operator"
+  legacy=$(host get clusterrolebinding kubespaces-operator --ignore-not-found -o name)
+  if [[ -n "$legacy" ]]; then
+    echo "The legacy operator binding still exists after the scoped upgrade" >&2
+    exit 1
+  fi
+fi
 
 # Force a harmless new generation so a Ready status left over from before
 # the upgrade cannot stand in for a reconcile by the candidate operator.
