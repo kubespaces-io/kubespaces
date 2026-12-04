@@ -19,7 +19,8 @@ cleanup() {
 }
 trap cleanup EXIT
 export CHROME_BIN=${CHROME_BIN:-$(command -v google-chrome || command -v chromium)}
-export PORTAL_URL=http://127.0.0.1:8080
+# Use the documented canonical URL consistently for browsing and callbacks.
+export PORTAL_URL=http://localhost:8080
 # Bind Keycloak only to the private Docker bridge, not the LAN. That same IP
 # reaches both the browser and the API/frontend pods, keeping issuer URLs exact.
 bridge=$(docker network inspect kind --format '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' | awk '/^[0-9]+\./ {print; exit}')
@@ -48,7 +49,7 @@ pids+=("$!")
 for component in api frontend operator; do
   kubectl -n kubespaces rollout status "deployment/kubespaces-$component" --timeout=6m
 done
-kubectl -n kubespaces port-forward --address 127.0.0.1 svc/kubespaces-frontend 8080:80 >"$SMOKE_DIR/portal.log" 2>&1 &
+kubectl -n kubespaces port-forward --address localhost svc/kubespaces-frontend 8080:80 >"$SMOKE_DIR/portal.log" 2>&1 &
 pids+=("$!")
 curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$KEYCLOAK_URL/auth/realms/kubespaces/.well-known/openid-configuration" |
   jq -e --arg issuer "$KEYCLOAK_URL/auth/realms/kubespaces" '.issuer == $issuer' >/dev/null
