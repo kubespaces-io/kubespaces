@@ -43,6 +43,8 @@ api:
     cpu: ""
     memory: ""
     storage: ""
+    # Require all three configured defaults and reject higher self-service requests.
+    enforceMaximums: false
   # Extra environment variables merged into the container (name/value pairs).
   extraEnv: []
 

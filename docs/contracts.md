@@ -57,7 +57,9 @@ role.
 `Tenant` JSON: `{name, displayName, owner, phase, message, resources{cpu,memory,storage}, createdAt}`
 On create, omitted or empty resource fields use the configured defaults. The
 effective values are stored and sent to the Tenant CR; explicit values must be
-positive Kubernetes resource quantities. Existing tenants and Tenant CRs
+positive Kubernetes resource quantities. If maximum enforcement is enabled,
+all three defaults must be configured and values above them return 400.
+Existing tenants and Tenant CRs
 created directly are not changed.
 — `phase` mirrors CR status (`Pending|Provisioning|Ready|Deleting|Failed`);
 API returns `Unknown` if the CR is missing.
@@ -81,6 +83,7 @@ Errors: `{"error": "<message>"}` with 400/401/403/404/409/500.
 | KUBESPACES_OIDC_CLIENT_ID | expected audience/azp (`kubespaces`) |
 | KUBESPACES_LISTEN_ADDR | default `:8080` |
 | KUBESPACES_TENANT_DEFAULT_CPU / MEMORY / STORAGE | Optional positive host-namespace quota defaults for API-created tenants; empty by default, and quotas include vCluster overhead |
+| KUBESPACES_TENANT_ENFORCE_QUOTA_MAXIMUMS | Require and enforce all three defaults as per-tenant API quota ceilings; default `false` |
 
 In-cluster kubeconfig is implicit (ServiceAccount).
 

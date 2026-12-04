@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -94,13 +95,24 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 		if *item.value == "" {
 			*item.value = item.fallback
 		}
-		if *item.value == "" {
+		if *item.value == "" && !defaults.EnforceMaximums {
 			continue
 		}
 		quantity, err := resource.ParseQuantity(*item.value)
 		if err != nil || quantity.Sign() <= 0 {
 			respondError(w, http.StatusBadRequest, "resources."+item.field+" must be a positive Kubernetes resource quantity")
 			return
+		}
+		if defaults.EnforceMaximums {
+			maximum, err := resource.ParseQuantity(item.fallback)
+			if err != nil || maximum.Sign() <= 0 {
+				respondInternal(w, "validate tenant quota policy", fmt.Errorf("invalid configured maximum for %s", item.field))
+				return
+			}
+			if quantity.Cmp(maximum) > 0 {
+				respondError(w, http.StatusBadRequest, "resources."+item.field+" exceeds the configured tenant quota maximum ("+maximum.String()+")")
+				return
+			}
 		}
 	}
 
