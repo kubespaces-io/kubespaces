@@ -31,7 +31,7 @@ this codebase.)
 |-----------|-------|------|
 | Backend API | `api/` | Go · chi · pgx · OIDC. Auth, tenant CRUD → Tenant CRs, kubeconfig |
 | Operator | `operator/` | Go · controller-runtime. Sole provisioner: Tenant CR → vCluster |
-| Frontend | `frontend/` | Next.js 15 · Auth.js (Keycloak). Self-service portal |
+| Frontend | `frontend/` | Next.js 16 · Auth.js (Keycloak). Self-service portal |
 | CLI | `cli/` | Go · cobra. `kubespaces` — device-flow login, tenant CRUD, kubeconfigs |
 | Chart | `charts/kubespaces/` | The product: one `helm install` for everything |
 
@@ -46,7 +46,7 @@ this codebase.)
 │   ├── api/v1alpha1/          #   Tenant types (source of truth for the CRD)
 │   ├── config/                #   generated CRD + RBAC (make manifests)
 │   └── internal/              #   controller (reconciler), provisioner (vCluster via Helm SDK)
-├── frontend/                  # Self-service portal — Next.js 15 + Auth.js (Keycloak)
+├── frontend/                  # Self-service portal — Next.js 16 + Auth.js (Keycloak)
 │   └── src/                   #   app router, components, hooks, lib
 ├── cli/                       # kubespaces CLI — Go (cobra), OIDC device-flow login
 │   ├── cmd/kubespaces/        #   entrypoint

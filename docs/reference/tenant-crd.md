@@ -50,6 +50,13 @@ spec:
 | `vcluster.kubernetesVersion` | string | no | Kubernetes version inside the virtual cluster |
 | `vcluster.valuesOverrides` | object | no | Raw vCluster values merged over operator defaults (overrides win) |
 
+The `vcluster` fields are for trusted administrators writing directly to the
+host Kubernetes API. The operator treats a Tenant CR as trusted desired
+state; grant Tenant create, update and patch permissions only to host
+administrators and the intended control-plane service accounts. An OIDC
+`kubespaces-admin` role does not confer host Kubernetes write permissions.
+The self-service HTTP API does not accept vCluster overrides or version pins.
+
 Setting any of `resources.*` also makes the operator pair the quota with a
 LimitRange (container defaults 1 CPU / 1Gi limit, 100m / 128Mi request) so
 limit-less pods still schedule.

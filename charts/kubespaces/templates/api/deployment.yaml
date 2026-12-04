@@ -44,6 +44,50 @@ spec:
               value: {{ include "kubespaces.oidc.issuerUrl" . | quote }}
             - name: KUBESPACES_OIDC_CLIENT_ID
               value: {{ .Values.oidc.clientId | quote }}
+            {{- /*
+              api.rateLimits keys map to KUBESPACES_API_* variables. Unset or
+              null keys are omitted (the API default applies), 0 is rendered
+              as "0" (disables that budget), and an entry in api.extraEnv with
+              the same name wins: the chart then emits only the extraEnv one.
+              Any other value must be an integer from 0 to 1000000 (the API's
+              range); booleans, fractions and out-of-range numbers fail the
+              render instead of being truncated into a valid budget.
+            */}}
+            {{- $extraEnvNames := list }}
+            {{- range .Values.api.extraEnv }}
+            {{- $extraEnvNames = append $extraEnvNames .name }}
+            {{- end }}
+            {{- $rateLimits := .Values.api.rateLimits | default dict }}
+            {{- $rateLimitEnv := list
+                  (list "readsPerMinute" "KUBESPACES_API_READS_PER_MINUTE")
+                  (list "mutationsPerMinute" "KUBESPACES_API_MUTATIONS_PER_MINUTE")
+                  (list "tenantCreatesPerMinute" "KUBESPACES_API_TENANT_CREATES_PER_MINUTE")
+                  (list "tenantDeletesPerMinute" "KUBESPACES_API_TENANT_DELETES_PER_MINUTE")
+                  (list "invitationsPerHour" "KUBESPACES_API_INVITATIONS_PER_HOUR") }}
+            {{- range $rateLimitEnv }}
+            {{- $key := index . 0 }}
+            {{- $name := index . 1 }}
+            {{- $value := "" }}
+            {{- if hasKey $rateLimits $key }}
+            {{- $value = index $rateLimits $key }}
+            {{- end }}
+            {{- if and (not (kindIs "invalid" $value)) (ne (toString $value) "") (not (has $name $extraEnvNames)) }}
+            {{- $invalid := printf "api.rateLimits.%s must be an integer from 0 to 1000000, got %v" $key $value }}
+            {{- $n := 0 }}
+            {{- if kindIs "string" $value }}
+            {{- if not (regexMatch "^[0-9]{1,7}$" $value) }}{{ fail $invalid }}{{ end }}
+            {{- $n = atoi $value }}
+            {{- else if has (kindOf $value) (list "int" "int64" "float64") }}
+            {{- if or (ne (float64 $value) (floor $value)) (lt (float64 $value) 0.0) (gt (float64 $value) 1000000.0) }}{{ fail $invalid }}{{ end }}
+            {{- $n = int64 $value }}
+            {{- else }}
+            {{- fail $invalid }}
+            {{- end }}
+            {{- if gt $n 1000000 }}{{ fail $invalid }}{{ end }}
+            - name: {{ $name }}
+              value: {{ $n | toString | quote }}
+            {{- end }}
+            {{- end }}
             - name: KUBESPACES_TENANT_DEFAULT_CPU
               value: {{ .Values.api.tenantResourceDefaults.cpu | quote }}
             - name: KUBESPACES_TENANT_DEFAULT_MEMORY

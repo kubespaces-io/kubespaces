@@ -112,7 +112,7 @@ kubectl -n kubespaces-tenant-demo get secret vc-demo \
 
 kubectl --kubeconfig demo.kubeconfig get nodes
 # NAME                       STATUS   ROLES    AGE   VERSION
-# kubespaces-control-plane   Ready    <none>   1m    v1.36.0
+# kubespaces-control-plane   Ready    <none>   1m    v1.37.0
 ```
 
 That request went out over `https://demo.api.127.0.0.1.nip.io:443`, through the

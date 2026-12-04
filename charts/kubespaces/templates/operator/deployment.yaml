@@ -17,6 +17,15 @@
 {{- $appsClusterIssuer := default $net.clusterIssuer $tapps.clusterIssuer }}
 {{- $apiNetworking := and $tenantApi.domain $tenantApi.gatewayName $tenantApi.gatewayNamespace }}
 {{- $appsNetworking := and $appsDomain $appsGwName $appsGwNamespace $appsClusterIssuer }}
+{{- $isolation := .Values.operator.tenantIsolation | default dict }}
+{{- $podSecurity := $isolation.podSecurity | default "" }}
+{{- if not (has $podSecurity (list "" "audit" "baseline")) }}
+  {{- fail "operator.tenantIsolation.podSecurity must be empty, audit, or baseline" }}
+{{- end }}
+{{- $isolateIngress := $isolation.ingress | default false }}
+{{- if not (kindIs "bool" $isolateIngress) }}
+  {{- fail "operator.tenantIsolation.ingress must be a boolean" }}
+{{- end }}
 {{- $rbac := .Values.operator.rbac | default dict }}
 {{- $mode := $rbac.mode | default "legacy" }}
 {{- if not (has $mode (list "legacy" "scoped")) }}
@@ -51,8 +60,16 @@ spec:
           image: {{ include "kubespaces.image" (dict "ctx" . "image" .Values.operator.image) }}
           imagePullPolicy: {{ .Values.operator.image.pullPolicy }}
           args: ["--leader-elect"]
-          {{- if or .Values.operator.vclusterChartRef .Values.operator.vclusterChartVersion $tenantApi.domain $appsDomain }}
+          {{- if or .Values.operator.vclusterChartRef .Values.operator.vclusterChartVersion $tenantApi.domain $appsDomain $podSecurity $isolateIngress }}
           env:
+            {{- if $podSecurity }}
+            - name: KUBESPACES_TENANT_POD_SECURITY
+              value: {{ $podSecurity | quote }}
+            {{- end }}
+            {{- if $isolateIngress }}
+            - name: KUBESPACES_TENANT_INGRESS_ISOLATION
+              value: "true"
+            {{- end }}
             {{- with .Values.operator.vclusterChartRef }}
             - name: VCLUSTER_CHART_REF
               value: {{ . | quote }}

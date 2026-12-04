@@ -1,6 +1,6 @@
 # KubeSpaces operator
 #
-# Requires Go 1.26+. controller-gen is invoked via `go run` (pinned in go.mod
+# Requires Go 1.27+. controller-gen is invoked via `go run` (pinned in go.mod
 # through the tool dependency), so no separate install step is needed.
 
 CONTROLLER_GEN = go run sigs.k8s.io/controller-tools/cmd/controller-gen
