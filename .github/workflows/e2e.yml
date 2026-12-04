@@ -47,13 +47,40 @@ jobs:
       - name: Build operator image
         run: docker build -t "$OPERATOR_IMAGE" operator
 
+      - name: Configure kind for the isolation run
+        if: matrix.isolation == 'opt-in'
+        run: |
+          cat > "$RUNNER_TEMP/isolation-kind.yaml" <<'EOF'
+          kind: Cluster
+          apiVersion: kind.x-k8s.io/v1alpha4
+          networking:
+            disableDefaultCNI: true
+            podSubnet: 192.168.0.0/16
+          EOF
+
       - name: Create kind cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: kubespaces-e2e
+          config: ${{ matrix.isolation == 'opt-in' && format('{0}/isolation-kind.yaml', runner.temp) || '' }}
+          wait: ${{ matrix.isolation == 'opt-in' && '0s' || '60s' }}
           version: v0.33.0
           kubectl_version: v1.37.3
           node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+
+      - name: Install Calico for the isolation run
+        if: matrix.isolation == 'opt-in'
+        run: |
+          # Follow the upstream kind manifest installation. Check the versioned
+          # artifact before applying it to the disposable test cluster.
+          curl --fail --silent --show-error --location --retry 3 \
+            https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml \
+            -o "$RUNNER_TEMP/calico.yaml"
+          echo "3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495  $RUNNER_TEMP/calico.yaml" | sha256sum --check
+          kubectl apply -f "$RUNNER_TEMP/calico.yaml"
+          kubectl rollout status -n kube-system daemonset/calico-node --timeout=5m
+          kubectl wait --for=condition=Ready node --all --timeout=3m
+          kubectl rollout status -n kube-system deployment/coredns --timeout=3m
 
       - name: Load operator image into kind
         run: kind load docker-image "$OPERATOR_IMAGE" --name kubespaces-e2e
@@ -96,8 +123,17 @@ jobs:
           test -z "$legacy"
 
       - name: Create Tenant
+        env:
+          ISOLATION_MODE: ${{ matrix.isolation }}
         run: |
-          cat <<'EOF' | kubectl apply -f -
+          cpu=2
+          memory=4Gi
+          # The isolation job adds two test pods beside the tenant control plane.
+          if [[ "$ISOLATION_MODE" == opt-in ]]; then
+            cpu=3
+            memory=5Gi
+          fi
+          cat <<EOF | kubectl apply -f -
           apiVersion: kubespaces.io/v1alpha1
           kind: Tenant
           metadata:
@@ -106,8 +142,8 @@ jobs:
             displayName: E2E acceptance tenant
             owner: ci@kubespaces.io
             resources:
-              cpu: "2"
-              memory: 4Gi
+              cpu: "$cpu"
+              memory: "$memory"
               storage: 10Gi
           EOF
 
@@ -129,8 +165,7 @@ jobs:
             and .metadata.labels["pod-security.kubernetes.io/warn"] == "restricted"
             and (.metadata.labels | has("pod-security.kubernetes.io/enforce") | not)
           '
-          # Default kind networking is not a NetworkPolicy enforcement test.
-          # Verify the stored policy scope, not traffic behavior.
+          # Check ownership and exact scope before probing the Calico dataplane.
           kubectl get networkpolicy kubespaces-tenant-ingress -n "$TENANT_NS" -o json |
             jq -e --arg uid "$tenant_uid" '
               any(.metadata.ownerReferences[]?; .controller == true and .uid == $uid)
@@ -139,6 +174,10 @@ jobs:
               and .spec.ingress == [{"from": [{"podSelector": {}}]}]
               and ((.spec.egress // []) | length == 0)
             '
+
+      - name: Verify tenant ingress policy is enforced
+        if: matrix.isolation == 'opt-in'
+        run: bash scripts/test-tenant-ingress.sh "$TENANT_NS"
 
       - name: Verify vCluster answers through served kubeconfig
         run: |
