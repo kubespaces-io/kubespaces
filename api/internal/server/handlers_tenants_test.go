@@ -42,7 +42,7 @@ func seedTenant(fs *fakeStore, fc *fakeCluster, name, owner, phase string) {
 
 func doRequest(t *testing.T, claims *auth.Claims, fs *fakeStore, fc *fakeCluster, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	srv := New(fs, nil, fc, fakeAuth(claims), config.TenantResourceDefaults{})
+	srv := New(fs, newAdminTestTenancy(), fc, fakeAuth(claims), config.TenantResourceDefaults{})
 	var reader *strings.Reader
 	if body == "" {
 		reader = strings.NewReader("")
@@ -406,7 +406,7 @@ func TestCreateTenantResourceDefaults(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fs, fc := newFakeStore(), newFakeCluster()
-			srv := New(fs, nil, fc, fakeAuth(memberClaims), tt.defaults)
+			srv := New(fs, newAdminTestTenancy(), fc, fakeAuth(memberClaims), tt.defaults)
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/tenants", strings.NewReader(`{"name":"team-defaults"`+tt.resources+`}`))
 			rec := httptest.NewRecorder()
 			srv.Router().ServeHTTP(rec, req)

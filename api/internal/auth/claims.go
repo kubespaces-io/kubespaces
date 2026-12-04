@@ -19,7 +19,8 @@ type Claims struct {
 	Roles   []string `json:"roles"`
 }
 
-// IsAdmin reports whether the caller holds the admin role.
+// IsAdmin reports the token claim used to bootstrap a new user, not the
+// effective admin permission of an existing user.
 func (c *Claims) IsAdmin() bool {
 	return slices.Contains(c.Roles, RoleAdmin)
 }

@@ -6,7 +6,8 @@ persists tenant metadata and an audit log in Postgres, and creates/deletes
 provisions vClusters itself — the operator does; tenant status is read live
 from the CR.
 
-See `docs/contracts.md` at the repo root for the full API contract.
+See [OpenAPI 3.0](openapi.yaml) for routes and payloads, and
+[the component contract](../docs/contracts.md) for cross-component behavior.
 
 ## Run locally
 
@@ -50,8 +51,14 @@ uses in-cluster config when deployed, falling back to `~/.kube/config` locally.
 go test ./...
 ```
 
-The store integration test is skipped unless `KUBESPACES_TEST_DB_DSN` is set
-(pgx keyword/value DSN pointing at a throwaway database).
+The store integration tests (including concurrent admin revocation) are
+skipped unless `KUBESPACES_TEST_DB_DSN` points at a throwaway PostgreSQL
+database. To run them explicitly:
+
+```sh
+KUBESPACES_TEST_DB_DSN='postgres://postgres:postgres@localhost:5432/kubespaces_test?sslmode=disable' \
+  go test ./internal/store -run Integration -count=1
+```
 
 ## Build image
 
