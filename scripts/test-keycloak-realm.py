@@ -125,6 +125,45 @@ class RealmTest(unittest.TestCase):
         self.assertEqual(rendered.returncode, 0, rendered.stderr)
         self.assertNotIn("kubespaces-realm.json:", rendered.stdout)
 
+    def test_production_requires_https_external_issuer(self):
+        for issuer in ("", "http://id.example.test/realms/example", "https:///realms/example",
+                       "https://user@id.example.test/realm", "https://id.example.test/realm?parameter",
+                       "https://id.example.test/realm#fragment", "https://*.example.test/realm"):
+            with self.subTest(issuer=issuer):
+                result = render("deploymentMode=production", "keycloak.enabled=false",
+                                f"oidc.issuerUrl={issuer}", template=None)
+                self.assertNotEqual(result.returncode, 0)
+                error = ("requires oidc.issuerUrl to be an absolute HTTPS issuer URL" if issuer
+                         else "oidc.issuerUrl is required when keycloak.enabled=false")
+                self.assertIn(error, result.stderr)
+
+    def test_production_without_a_portal_still_requires_https_for_api(self):
+        result = render("deploymentMode=production", "keycloak.enabled=false", "frontend.enabled=false",
+                        "oidc.issuerUrl=http://id.example.test/realm", template=None)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("requires oidc.issuerUrl to be an absolute HTTPS issuer URL", result.stderr)
+
+    def test_production_keeps_external_issuer_exact(self):
+        issuer = "https://id.example.test:8443/realms/MixedCase"
+        result = render("deploymentMode=production", "keycloak.enabled=false",
+                        f"oidc.issuerUrl={issuer}", template=None)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("kubespaces-realm.json:", result.stdout)
+        for name in ("KUBESPACES_OIDC_ISSUER_URL", "AUTH_KEYCLOAK_ISSUER"):
+            self.assertIn(f'- name: {name}\n              value: "{issuer}"', result.stdout)
+
+    def test_evaluation_accepts_local_http_issuer(self):
+        issuer = "http://id.example.test:8080/auth/realms/kubespaces"
+        result = render(f"oidc.issuerUrl={issuer}", template=None)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'value: "{issuer}"', result.stdout)
+
+    def test_production_operator_only_needs_no_oidc(self):
+        result = render("deploymentMode=production", "keycloak.enabled=false", "api.enabled=false",
+                        "frontend.enabled=false", "operator.enabled=true", template=None)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("kind: CustomResourceDefinition", result.stdout)
+
     def test_origin_requires_exact_http_url(self):
         invalid_cases = (
             ("frontend.publicUrl=https://*.example.test",),

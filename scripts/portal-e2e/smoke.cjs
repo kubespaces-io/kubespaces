@@ -9,6 +9,8 @@ const { PORTAL_URL, KEYCLOAK_URL, SMOKE_PASSWORD, SMOKE_DIR, CHROME_BIN } = proc
 for (const name of ["PORTAL_URL", "KEYCLOAK_URL", "SMOKE_PASSWORD", "SMOKE_DIR", "CHROME_BIN"]) {
   assert.ok(process.env[name], `Missing ${name}`);
 }
+const { SMOKE_QUOTA_CPU, SMOKE_QUOTA_MEMORY, SMOKE_QUOTA_STORAGE } = process.env;
+assert.ok(SMOKE_QUOTA_CPU && SMOKE_QUOTA_MEMORY && SMOKE_QUOTA_STORAGE, "Missing configured smoke quotas");
 const tenant = "portal-e2e";
 const tenantNamespace = `kubespaces-tenant-${tenant}`;
 const hostKubectl = (...args) => execFileSync("kubectl", args, { encoding: "utf8", timeout: 330_000 }).trim();
@@ -75,6 +77,20 @@ async function main() {
     await (await download).saveAs(kubeconfig);
     assert.equal(hostKubectl("get", "tenant", tenant, "-o", "jsonpath={.status.phase}"), "Ready");
     console.log("Portal created a Ready tenant and downloaded its kubeconfig.");
+
+    phase = "checking the tenant's configured quota and limit range";
+    const quota = JSON.parse(hostKubectl("-n", tenantNamespace, "get", "resourcequota", `${tenant}-quota`, "-o", "json"));
+    assert.deepEqual(quota.spec.hard, {
+      "limits.cpu": SMOKE_QUOTA_CPU,
+      "limits.memory": SMOKE_QUOTA_MEMORY,
+      "requests.cpu": SMOKE_QUOTA_CPU,
+      "requests.memory": SMOKE_QUOTA_MEMORY,
+      "requests.storage": SMOKE_QUOTA_STORAGE,
+    });
+    const limitRange = JSON.parse(hostKubectl("-n", tenantNamespace, "get", "limitrange", `${tenant}-limits`, "-o", "json"));
+    assert.ok(limitRange.spec.limits.some((limit) => limit.type === "Container" &&
+      limit.default?.cpu && limit.default?.memory && limit.defaultRequest?.cpu && limit.defaultRequest?.memory));
+    console.log("The operator applied the configured host quota and container defaults to the portal-created tenant.");
 
     phase = "connecting to the guest with its downloaded kubeconfig";
     const logPath = join(SMOKE_DIR, "guest-forward.log");
