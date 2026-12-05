@@ -4,6 +4,8 @@ set -euo pipefail
 
 tenant=${1:?Usage: test-scoped-tenant-api.sh TENANT TENANT_NAMESPACE}
 tenant_ns=${2:?Usage: test-scoped-tenant-api.sh TENANT TENANT_NAMESPACE}
+mode=${3:-}
+[[ -z $mode || $mode == --allow-isolated-tenant ]]
 gateway_ns=kubespaces-system
 gateway=kubespaces-api
 listener=apipassthrough
@@ -50,10 +52,42 @@ done
 selector="gateway.envoyproxy.io/owning-gateway-namespace=$gateway_ns,gateway.envoyproxy.io/owning-gateway-name=$gateway"
 envoy=$(kubectl get services -A -l "$selector" -o json | jq -ce '
   [.items[] | select(.spec.type == "ClusterIP" and any(.spec.ports[]?; .port == 443))]
-  | if length == 1 then .[0] | .metadata else error("expected exactly one private Envoy Service on 443") end
+  | if length == 1 then .[0] else error("expected exactly one private Envoy Service on 443") end
 ')
-envoy_ns=$(jq -er .namespace <<<"$envoy")
-envoy_service=$(jq -er .name <<<"$envoy")
+envoy_ns=$(jq -er .metadata.namespace <<<"$envoy")
+envoy_service=$(jq -er .metadata.name <<<"$envoy")
+
+if [[ "$mode" == --allow-isolated-tenant ]]; then
+  # The host owns this additive allow policy. Select only the Envoy Service's
+  # pods in its actual namespace and the tenant API Service's target port.
+  kubectl get -n "$tenant_ns" networkpolicy kubespaces-tenant-ingress -o name >/dev/null
+  kubectl get -n "$tenant_ns" service "$tenant" -o json |
+    jq -e --arg ns "$tenant_ns" --arg envoy_ns "$envoy_ns" --argjson envoy "$envoy" '
+      def selector:
+        .spec.selector | if type == "object" and length > 0 then . else error("missing Service selector") end;
+      def target_port:
+        [.spec.ports[] | select(.port == 443 and (.protocol // "TCP") == "TCP") | .targetPort]
+        | if length == 1 and (.[0] | type == "number" or type == "string") then .[0]
+          else error("expected one TCP tenant API target port") end;
+      {
+        apiVersion: "networking.k8s.io/v1",
+        kind: "NetworkPolicy",
+        metadata: {name: "e2e-allow-envoy-api", namespace: $ns},
+        spec: {
+          podSelector: {matchLabels: selector},
+          policyTypes: ["Ingress"],
+          ingress: [{
+            from: [{
+              namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": $envoy_ns}},
+              podSelector: {matchLabels: ($envoy | selector)}
+            }],
+            ports: [{protocol: "TCP", port: target_port}]
+          }]
+        }
+      }' |
+    kubectl apply -f -
+fi
+
 kubectl port-forward --address 127.0.0.1 -n "$envoy_ns" "svc/$envoy_service" 18443:443 >"$tmp/forward.log" 2>&1 &
 pf_pid=$!
 
