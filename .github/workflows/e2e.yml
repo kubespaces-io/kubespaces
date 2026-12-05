@@ -89,6 +89,17 @@ jobs:
         with:
           version: v4.3.2
 
+      - name: Install private Envoy Gateway for scoped RBAC
+        if: matrix.rbac_mode == 'scoped'
+        run: |
+          # Envoy Gateway v1.10.0, pinned to its official OCI digest.
+          helm install eg oci://docker.io/envoyproxy/gateway-helm@sha256:dcb82a14c04b426615a71d97222c7edf9f5ff58b800d241e71ac5784ae6dc7b7 \
+            -n envoy-gateway-system --create-namespace --wait --timeout 5m
+          kubectl wait crd/{gateways,tlsroutes,referencegrants}.gateway.networking.k8s.io \
+            --for=condition=Established --timeout=2m
+          kubectl create namespace kubespaces-system
+          kubectl apply -f scripts/fixtures/tenant-api-gateway.yaml
+
       # Operator-only: the chart carries the CRD, the operator binds the
       # provisioning RBAC. api/frontend/keycloak/postgresql are all off, so the
       # control-plane install uses only the locally built operator image.
@@ -99,6 +110,15 @@ jobs:
             isolation_flags+=(--set operator.tenantIsolation.podSecurity=audit)
             isolation_flags+=(--set operator.tenantIsolation.ingress=true)
           fi
+          networking_flags=()
+          if [[ "$RBAC_MODE" == scoped ]]; then
+            networking_flags+=(
+              --set operator.tenantApi.domain=example.test
+              --set operator.tenantApi.gateway.name=kubespaces-api
+              --set operator.tenantApi.gateway.namespace=kubespaces-system
+              --set operator.tenantApi.gateway.sectionName=apipassthrough
+            )
+          fi
           helm install kubespaces charts/kubespaces \
             --namespace kubespaces-system --create-namespace \
             --set operator.enabled=true \
@@ -106,7 +126,7 @@ jobs:
             --set operator.image.repository=ghcr.io/kubespaces-io/operator \
             --set operator.image.tag=e2e \
             --set operator.image.pullPolicy=Never \
-            "${isolation_flags[@]}" \
+            "${isolation_flags[@]}" "${networking_flags[@]}" \
             --set api.enabled=false \
             --set frontend.enabled=false \
             --set keycloak.enabled=false \
@@ -220,10 +240,17 @@ jobs:
           kubectl --kubeconfig /tmp/tenant.kubeconfig \
             --server https://127.0.0.1:8443 --insecure-skip-tls-verify get namespaces
 
+      - name: Verify the scoped tenant API through Envoy TLS passthrough
+        if: matrix.rbac_mode == 'scoped'
+        run: bash scripts/test-scoped-tenant-api.sh "$TENANT" "$TENANT_NS"
+
       - name: Delete Tenant and verify cleanup
         run: |
           kubectl delete tenant "$TENANT" --wait=true --timeout=5m
           kubectl wait --for=delete "namespace/$TENANT_NS" --timeout=5m
+          if [[ "$RBAC_MODE" == scoped ]]; then
+            kubectl wait -n kubespaces-system --for=delete "tlsroute/tenant-api-$TENANT" --timeout=2m
+          fi
 
       - name: Diagnostics on failure
         if: failure()
