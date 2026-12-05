@@ -32,7 +32,7 @@ jobs:
           - rbac_mode: scoped
             isolation: default
             check_name: tenant-lifecycle (scoped RBAC)
-          - rbac_mode: legacy
+          - rbac_mode: scoped
             isolation: opt-in
             check_name: tenant-lifecycle (isolation)
     env:
@@ -197,10 +197,6 @@ jobs:
               and ((.spec.egress // []) | length == 0)
             '
 
-      - name: Verify tenant ingress policy is enforced
-        if: matrix.isolation == 'opt-in'
-        run: bash scripts/test-tenant-ingress.sh "$TENANT_NS"
-
       - name: Verify vCluster answers through served kubeconfig
         run: |
           set -euo pipefail
@@ -244,7 +240,16 @@ jobs:
 
       - name: Verify the scoped tenant API through Envoy TLS passthrough
         if: matrix.rbac_mode == 'scoped'
-        run: bash scripts/test-scoped-tenant-api.sh "$TENANT" "$TENANT_NS"
+        run: |
+          gateway_flags=()
+          if [[ "$TENANT_ISOLATION" == "opt-in" ]]; then
+            gateway_flags+=(--allow-isolated-tenant)
+          fi
+          bash scripts/test-scoped-tenant-api.sh "$TENANT" "$TENANT_NS" "${gateway_flags[@]}"
+
+      - name: Verify tenant ingress policy is enforced
+        if: matrix.isolation == 'opt-in'
+        run: bash scripts/test-tenant-ingress.sh "$TENANT_NS"
 
       - name: Delete Tenant and verify cleanup
         run: |
