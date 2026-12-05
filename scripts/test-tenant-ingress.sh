@@ -16,16 +16,25 @@ kubectl create namespace "$outside_ns"
 trap 'kubectl delete namespace "$outside_ns" --wait=false >/dev/null || true' EXIT
 
 for ns in "$tenant_ns" "$outside_ns"; do
-  kubectl apply -n "$ns" -f - <<YAML
+  kubectl apply --warnings-as-errors -n "$ns" -f - <<YAML
 apiVersion: v1
 kind: Pod
 metadata:
   name: ingress-check-server
 spec:
   automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
   containers:
     - name: http
       image: $image
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
       resources:
         requests:
           cpu: 10m
@@ -48,9 +57,18 @@ metadata:
   name: ingress-check-client
 spec:
   automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
   containers:
     - name: client
       image: $image
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
       resources:
         requests:
           cpu: 10m
