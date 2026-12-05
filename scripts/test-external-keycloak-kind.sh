@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# API-only fixture: normal machine authentication, not browser/CLI login.
+# Use a fresh disposable kind cluster; never point this at a shared cluster.
+set -euo pipefail
+
+export KUBECONFIG=${1:?Provide an isolated kubeconfig for the disposable cluster}
+[[ $(kubectl config current-context) == kind-external-oidc-e2e ]]
+for namespace in external-identity kubespaces; do
+  existing=$(kubectl get namespace "$namespace" --ignore-not-found -o name)
+  [[ -z "$existing" ]] || { echo "Expected a clean cluster, found $existing" >&2; exit 1; }
+done
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+umask 077
+scratch=$(mktemp -d)
+pids=()
+cleanup() {
+  local pid
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+
+host=keycloak.external-identity.svc.cluster.local
+issuer="https://$host:8443/realms/smoke"
+client=kubespaces-smoke
+api_image=ghcr.io/kubespaces-io/api:external-oidc-e2e
+openssl rand -hex 24 | tr -d '\n' > "$scratch/database-password"
+openssl rand -hex 24 | tr -d '\n' > "$scratch/client-secret"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=KubeSpaces kind test CA' \
+  -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+  -keyout "$scratch/ca.key" -out "$scratch/ca.crt" 2>/dev/null
+openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$host" \
+  -keyout "$scratch/tls.key" -out "$scratch/server.csr" 2>/dev/null
+printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n' "$host" > "$scratch/server.ext"
+openssl x509 -req -in "$scratch/server.csr" -CA "$scratch/ca.crt" -CAkey "$scratch/ca.key" \
+  -CAcreateserial -days 2 -extfile "$scratch/server.ext" -out "$scratch/tls.crt" 2>/dev/null
+
+# Extend only the CI image with the public lab CA. Do not copy private keys or
+# credentials into the build context, and don't disable TLS verification.
+mkdir "$scratch/image"
+cp "$scratch/ca.crt" "$scratch/image/"
+docker build -t kubespaces-api-oidc-base api
+docker build -t "$api_image" -f - "$scratch/image" <<'DOCKER'
+FROM kubespaces-api-oidc-base
+COPY --chmod=0644 ca.crt /etc/kubespaces/oidc-ca.crt
+DOCKER
+kind load docker-image "$api_image" --name external-oidc-e2e
+
+kubectl create namespace external-identity
+kubectl create namespace kubespaces
+for ns in external-identity kubespaces; do
+  kubectl -n "$ns" create secret generic external-db --from-file=password="$scratch/database-password"
+done
+kubectl -n external-identity create secret tls keycloak-tls --cert="$scratch/tls.crt" --key="$scratch/tls.key"
+jq -n --arg client "$client" --rawfile secret "$scratch/client-secret" '{
+  realm:"smoke", enabled:true, sslRequired:"all",
+  roles:{realm:[{name:"kubespaces-member"}]},
+  defaultRoles:["kubespaces-member"],
+  clients:[{
+    clientId:$client, enabled:true, protocol:"openid-connect",
+    publicClient:false, secret:$secret, clientAuthenticatorType:"client-secret",
+    serviceAccountsEnabled:true, standardFlowEnabled:false, directAccessGrantsEnabled:false,
+    defaultClientScopes:["roles"]
+  }]
+}' > "$scratch/smoke-realm.json"
+kubectl -n external-identity create secret generic keycloak-realm --from-file="$scratch/smoke-realm.json"
+
+kubectl -n external-identity apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+spec:
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18.7
+          env:
+            - {name: POSTGRES_DB, value: keycloak}
+            - {name: POSTGRES_USER, value: smoke}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: external-db, key: password}
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, "127.0.0.1", -U, smoke, -d, keycloak]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: {app: postgres}
+  ports:
+    - {port: 5432, targetPort: 5432}
+YAML
+kubectl -n external-identity rollout status deployment/postgres --timeout=4m
+# A separate database for the API, on the same disposable Postgres server.
+kubectl -n external-identity exec deploy/postgres -- psql -U smoke -d keycloak -v ON_ERROR_STOP=1 \
+  -c 'CREATE DATABASE kubespaces'
+
+kubectl -n external-identity apply -f - <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+spec:
+  selector:
+    matchLabels: {app: keycloak}
+  template:
+    metadata:
+      labels: {app: keycloak}
+    spec:
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.2
+          args:
+            - start
+            - --import-realm
+            - --hostname=https://$host:8443
+            - --https-certificate-file=/fixture/tls/tls.crt
+            - --https-certificate-key-file=/fixture/tls/tls.key
+          env:
+            - {name: KC_DB, value: postgres}
+            - {name: KC_DB_URL, value: "jdbc:postgresql://postgres:5432/keycloak"}
+            - {name: KC_DB_USERNAME, value: smoke}
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: external-db, key: password}
+          readinessProbe:
+            tcpSocket: {port: 8443}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: tls, mountPath: /fixture/tls, readOnly: true}
+            - {name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}
+      volumes:
+        - name: tls
+          secret: {secretName: keycloak-tls}
+        - name: realm
+          secret: {secretName: keycloak-realm}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+spec:
+  selector: {app: keycloak}
+  ports:
+    - {port: 8443, targetPort: 8443}
+YAML
+kubectl -n external-identity rollout status deployment/keycloak --timeout=5m
+kubectl -n external-identity port-forward --address 127.0.0.1 svc/keycloak 8443:8443 > "$scratch/idp.log" 2>&1 &
+pids+=("$!")
+oidc=(curl --fail --silent --show-error --noproxy "$host" --cacert "$scratch/ca.crt" --resolve "$host:8443:127.0.0.1")
+"${oidc[@]}" --retry 20 --retry-connrefused --retry-delay 1 "$issuer/.well-known/openid-configuration" |
+  jq -e --arg issuer "$issuer" '.issuer == $issuer and (.jwks_uri | startswith($issuer + "/"))' >/dev/null
+
+helm install kubespaces charts/kubespaces -n kubespaces \
+  --set deploymentMode=production --set keycloak.enabled=false --set postgresql.enabled=false \
+  --set frontend.enabled=false --set operator.enabled=false \
+  --set-string "oidc.issuerUrl=$issuer" --set-string "oidc.clientId=$client" \
+  --set externalDatabase.host=postgres.external-identity.svc.cluster.local \
+  --set externalDatabase.username=smoke --set externalDatabase.database=kubespaces \
+  --set externalDatabase.existingSecret=external-db \
+  --set "api.image.tag=${api_image##*:}" --set api.image.pullPolicy=Never \
+  --set 'api.extraEnv[0].name=SSL_CERT_FILE,api.extraEnv[0].value=/etc/kubespaces/oidc-ca.crt'
+kubectl -n kubespaces rollout status deployment/kubespaces-api --timeout=6m
+statefulsets=$(kubectl -n kubespaces get statefulsets -o name)
+test -z "$statefulsets"
+kubectl -n kubespaces port-forward --address 127.0.0.1 svc/kubespaces-api 18080:8080 > "$scratch/api.log" 2>&1 &
+pids+=("$!")
+
+# Request an ordinary service-account token, and keep it out of stdout and the
+# curl command line. The API separately resolves discovery and JWKS over TLS.
+"${oidc[@]}" "$issuer/protocol/openid-connect/token" \
+  --data grant_type=client_credentials --data-urlencode "client_id=$client" \
+  --data-urlencode "client_secret@$scratch/client-secret" |
+  jq -er '.access_token | select(type == "string" and length > 0) | "Authorization: Bearer " + .' > "$scratch/authorization"
+# Decode only to compare expected claims; the API does signature verification.
+subject=$(python3 - "$scratch/authorization" "$issuer" "$client" <<'PYCODE'
+import base64
+import json
+from pathlib import Path
+import sys
+
+payload = Path(sys.argv[1]).read_text().split()[2].split(".")[1]
+claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+if claims.get("iss") != sys.argv[2] or claims.get("azp") != sys.argv[3] or not claims.get("sub"):
+    sys.exit("Unexpected fixture token claims")
+print(claims["sub"])
+PYCODE
+)
+curl --fail --silent --show-error --noproxy 127.0.0.1 --retry 12 --retry-connrefused --retry-delay 1 \
+  --header "@$scratch/authorization" http://127.0.0.1:18080/api/v1/me |
+  jq -e --arg subject "$subject" '.subject == $subject and (.roles | index("kubespaces-admin") == null)' >/dev/null
+echo 'Production-profile API accepted a service-account token from external Keycloak over verified HTTPS.'
