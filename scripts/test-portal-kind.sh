@@ -38,10 +38,17 @@ for component in operator api frontend; do
   image_flags+=(--set-string "$component.image.tag=$cluster" --set "$component.image.pullPolicy=Never")
 done
 
+# Exercise opt-in quota enforcement on the real portal path. These test
+# quantities leave room for the pinned vCluster control plane and backing PVC.
+export SMOKE_QUOTA_CPU=4 SMOKE_QUOTA_MEMORY=8Gi SMOKE_QUOTA_STORAGE=20Gi
 helm install kubespaces charts/kubespaces --namespace kubespaces --create-namespace \
   -f examples/values-kind.yaml "${image_flags[@]}" \
   --set-string "oidc.issuerUrl=$KEYCLOAK_URL/auth/realms/kubespaces" \
-  --set-string "frontend.publicUrl=$PORTAL_URL"
+  --set-string "frontend.publicUrl=$PORTAL_URL" \
+  --set api.tenantResourceDefaults.enforceMaximums=true \
+  --set-string "api.tenantResourceDefaults.cpu=$SMOKE_QUOTA_CPU" \
+  --set-string "api.tenantResourceDefaults.memory=$SMOKE_QUOTA_MEMORY" \
+  --set-string "api.tenantResourceDefaults.storage=$SMOKE_QUOTA_STORAGE"
 for component in postgres keycloak; do
   kubectl -n kubespaces rollout status "statefulset/kubespaces-$component" --timeout=6m
 done
