@@ -96,7 +96,11 @@ database. Neither the Keycloak Operator nor the KubeSpaces chart provisions
 that Keycloak database. The team operating Keycloak is responsible for credentials, backups,
 restore tests, and upgrades.
 
-Configure a stable HTTPS Keycloak hostname with a trusted certificate. Confirm
+Configure a stable HTTPS Keycloak hostname with a trusted certificate. The
+production chart requires an absolute HTTPS issuer URL when the API or portal
+is enabled; do not include credentials, a query, or a fragment. Upgrade
+existing production configurations that still use HTTP by moving every
+client to the same trusted HTTPS issuer before upgrading the chart. Confirm
 that your ingress or reverse proxy is configured for the chosen TLS termination
 mode and restrict administrative routes separately from public login endpoints.
 See the upstream [production guidance](https://www.keycloak.org/server/configuration-production).

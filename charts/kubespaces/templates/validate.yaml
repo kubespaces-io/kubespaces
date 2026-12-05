@@ -8,3 +8,11 @@ the behaviour before the key existed. */ -}}
 {{- if and (eq $mode "production") .Values.keycloak.enabled -}}
 {{- fail "deploymentMode=production requires keycloak.enabled=false; configure your external identity provider with oidc.issuerUrl and oidc.clientId" -}}
 {{- end -}}
+
+{{- if and (eq $mode "production") (or .Values.api.enabled .Values.frontend.enabled) -}}
+{{- $issuer := .Values.oidc.issuerUrl | default "" | toString -}}
+{{- $error := "deploymentMode=production requires oidc.issuerUrl to be an absolute HTTPS issuer URL without credentials, query, or fragment" -}}
+{{- if not (regexMatch `(?i)^https://([a-z0-9._-]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?(/[^?#\s\\]*)?$` $issuer) -}}
+{{- fail $error -}}
+{{- end -}}
+{{- end -}}
