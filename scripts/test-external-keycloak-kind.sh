@@ -170,7 +170,18 @@ helm install kubespaces charts/kubespaces -n kubespaces \
   --set externalDatabase.existingSecret=external-db \
   --set "api.image.tag=${api_image##*:}" --set api.image.pullPolicy=Never \
   --set 'api.extraEnv[0].name=SSL_CERT_FILE,api.extraEnv[0].value=/etc/kubespaces/oidc-ca.crt'
-kubectl -n kubespaces rollout status deployment/kubespaces-api --timeout=6m
+if ! kubectl -n kubespaces rollout status deployment/kubespaces-api --timeout=6m; then
+  # The Pod may have restarted while retrying discovery. Include current and
+  # previous startup logs, but strip the fixture's generated secret format.
+  for log_source in current previous; do
+    flags=()
+    if [[ "$log_source" == previous ]]; then flags+=(--previous); fi
+    echo "KubeSpaces API startup diagnostics $log_source:" >&2
+    kubectl -n kubespaces logs deployment/kubespaces-api "${flags[@]}" --tail=80 2>/dev/null |
+      sed -E 's/[[:xdigit:]]{48}/[fixture secret redacted]/g' >&2 || true
+  done
+  exit 1
+fi
 statefulsets=$(kubectl -n kubespaces get statefulsets -o name)
 test -z "$statefulsets"
 kubectl -n kubespaces port-forward --address 127.0.0.1 svc/kubespaces-api 18080:8080 > "$scratch/api.log" 2>&1 &
