@@ -1,0 +1,94 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { execFileSync, spawn } = require("node:child_process");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { chromium } = require("playwright-core");
+
+const [, , scratch, issuer, client, username, email] = process.argv;
+const binary = join(scratch, "kubespaces");
+const api = "http://127.0.0.1:18081";
+const origin = new URL(issuer).origin;
+
+async function main() {
+  let phase = "starting the CLI login";
+  const login = spawn(binary, ["login", "--server", api, "--issuer", issuer, "--client-id", client], {
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const result = new Promise((resolve) => {
+    login.once("error", () => resolve(-1));
+    login.once("exit", (code) => resolve(code ?? -1));
+  });
+  let prompt = "";
+  login.stdout.setEncoding("utf8").on("data", (chunk) => { prompt += chunk; });
+  let browser;
+  try {
+    let deviceUrl;
+    for (let attempt = 0; attempt < 150; attempt++) {
+      const match = prompt.match(/^[ \t]+(https:\/\/\S+)[ \t]*\r?\n/m);
+      if (match) {
+        deviceUrl = new URL(match[1]);
+        break;
+      }
+      assert.equal(login.exitCode, null, "CLI exited before printing a verification URL");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    assert.ok(deviceUrl, "CLI did not print a verification URL");
+    assert.equal(deviceUrl.origin, origin);
+    assert.ok(deviceUrl.pathname.startsWith("/realms/smoke/"));
+
+    phase = "opening the local Keycloak verification page";
+    const chrome = process.env.CHROME_BIN || "/usr/bin/google-chrome";
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(20_000);
+    await page.route("**/*", (route) =>
+      new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.goto(deviceUrl.href);
+
+    const codeForm = page.locator("#kc-user-verify-device-user-code-form");
+    if (await codeForm.isVisible()) {
+      phase = "confirming the displayed device code";
+      const code = deviceUrl.searchParams.get("user_code") ||
+        prompt.match(/(?:enter the code|Confirm the code shown):\s*([A-Z0-9-]+)/i)?.[1];
+      assert.ok(code, "no device code supplied by the CLI");
+      await codeForm.locator("#device-user-code").fill(code);
+      await codeForm.locator('input[type="submit"],button[type="submit"]').first().click();
+    }
+
+    phase = "signing in as the disposable realm member";
+    const form = page.locator("#kc-form-login");
+    await form.locator("#username").fill(username);
+    await form.locator("#password").fill(readFileSync(join(scratch, "member-password"), "utf8"));
+    await form.locator('input[type="submit"],button[type="submit"]').first().click();
+    const approve = page.locator('[name="accept"]');
+    if (await approve.isVisible()) await approve.click();
+
+    phase = "waiting for device authorization to complete";
+    const deadline = AbortSignal.timeout(45_000);
+    const code = await Promise.race([
+      result,
+      new Promise((resolve) => deadline.addEventListener("abort", () => resolve(-1), { once: true })),
+    ]);
+    assert.equal(code, 0, "CLI did not complete device login");
+    phase = "verifying CLI identity through the KubeSpaces API";
+    const me = JSON.parse(execFileSync(binary, ["whoami", "--output", "json"], {
+      encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "ignore"],
+    }));
+    assert.ok(me.subject);
+    assert.equal(me.email, email);
+    assert.ok(me.roles.includes("kubespaces-member"));
+    assert.ok(!me.roles.includes("kubespaces-admin"));
+    console.log("CLI device login succeeded against trusted external Keycloak; whoami returned the fixture member.");
+  } catch {
+    // Don't print browser/CLI errors containing the device URL or credentials.
+    console.error(`External CLI login did not pass while ${phase}.`);
+    process.exitCode = 1;
+  } finally {
+    if (login.exitCode === null) login.kill();
+    await browser?.close();
+  }
+}
+
+main().catch(() => { process.exitCode = 1; });

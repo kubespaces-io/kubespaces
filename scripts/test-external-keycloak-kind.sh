@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# API-only fixture: normal machine authentication, not browser/CLI login.
+# Production-profile API fixture, optionally exercising a CLI device login.
 # Use a fresh disposable kind cluster; never point this at a shared cluster.
 set -euo pipefail
 
 export KUBECONFIG=${1:?Provide an isolated kubeconfig for the disposable cluster}
+mode=${2:-}
+[[ -z $mode || $mode == --cli-device ]]
 [[ $(kubectl config current-context) == kind-external-oidc-e2e ]]
 for namespace in external-identity kubespaces; do
   existing=$(kubectl get namespace "$namespace" --ignore-not-found -o name)
@@ -24,9 +26,16 @@ trap cleanup EXIT
 host=keycloak.external-identity.svc.cluster.local
 issuer="https://$host:8443/realms/smoke"
 client=kubespaces-smoke
+device_client=kubespaces-device-smoke
+device_member=kind-device-member
+device_email=kind-device-member@example.invalid
 api_image=ghcr.io/kubespaces-io/api:external-oidc-e2e
 openssl rand -hex 24 | tr -d '\n' > "$scratch/database-password"
 openssl rand -hex 24 | tr -d '\n' > "$scratch/client-secret"
+if [[ "$mode" == --cli-device ]]; then
+  openssl rand -hex 24 | tr -d '\n' > "$scratch/member-password"
+  getent ahostsv4 "$host" | awk '$1 == "127.0.0.1" { ok=1 } END { exit !ok }'
+fi
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=KubeSpaces kind test CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$scratch/ca.key" -out "$scratch/ca.crt" 2>/dev/null
@@ -67,6 +76,23 @@ jq -n --arg client "$client" --rawfile secret "$scratch/client-secret" '{
     defaultClientScopes:["roles"]
   }]
 }' > "$scratch/smoke-realm.json"
+if [[ "$mode" == --cli-device ]]; then
+  jq --arg client "$device_client" --arg member "$device_member" --arg email "$device_email" \
+    --rawfile password "$scratch/member-password" '
+      .clients += [{
+        clientId:$client, enabled:true, protocol:"openid-connect",
+        publicClient:true, standardFlowEnabled:false,
+        directAccessGrantsEnabled:false, defaultClientScopes:["profile","email","roles"],
+        attributes:{"oauth2.device.authorization.grant.enabled":"true"}
+      }]
+      | .users = [{
+        username:$member, enabled:true, email:$email, emailVerified:true,
+        firstName:"Kind", lastName:"Member", realmRoles:["kubespaces-member"],
+        credentials:[{type:"password",value:$password,temporary:false}]
+      }]
+    ' "$scratch/smoke-realm.json" > "$scratch/realm-with-member.json"
+  mv "$scratch/realm-with-member.json" "$scratch/smoke-realm.json"
+fi
 kubectl -n external-identity create secret generic keycloak-realm --from-file="$scratch/smoke-realm.json"
 
 kubectl -n external-identity apply -f - <<'YAML'
@@ -213,3 +239,26 @@ curl --fail --silent --show-error --noproxy 127.0.0.1 --retry 12 --retry-connref
   --header "@$scratch/authorization" http://127.0.0.1:18080/api/v1/me |
   jq -e --arg subject "$subject" '.subject == $subject and (.roles | index("kubespaces-admin") == null)' >/dev/null
 echo 'Production-profile API accepted a service-account token from external Keycloak over verified HTTPS.'
+
+
+if [[ "$mode" == --cli-device ]]; then
+  # The API and CLI must use the same public client for normal user login.
+  helm upgrade kubespaces charts/kubespaces -n kubespaces --reuse-values \
+    --set-string "oidc.clientId=$device_client" --wait --timeout 6m
+  kubectl -n kubespaces port-forward --address 127.0.0.1 svc/kubespaces-api 18081:8080 > "$scratch/cli-api.log" 2>&1 &
+  pids+=("$!")
+  go -C cli build -trimpath -o "$scratch/kubespaces" ./cmd/kubespaces
+  mkdir -p "$scratch/browser-home/.pki/nssdb" "$scratch/bin"
+  # A real, isolated Chromium trust store; do not disable certificate checks.
+  nss="sql:$scratch/browser-home/.pki/nssdb"
+  certutil -N --empty-password -d "$nss"
+  certutil -A -d "$nss" -n "Kubespaces kind lab root" -t "C,," -i "$scratch/ca.crt"
+  # Keep the CLI from attempting to open a desktop browser on the CI runner.
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$scratch/bin/xdg-open"
+  chmod 700 "$scratch/bin/xdg-open"
+  cp scripts/external-oidc-e2e/device.cjs "$scratch/device.cjs"
+  npm install --prefix "$scratch" --ignore-scripts --no-audit --no-fund --save-exact playwright-core@1.65.2
+  HOME="$scratch/browser-home" XDG_CONFIG_HOME="$scratch/cli-config" XDG_DATA_HOME="$scratch/browser-home/.local/share" \
+    PATH="$scratch/bin:$PATH" SSL_CERT_FILE="$scratch/ca.crt" NO_PROXY="$host,127.0.0.1" no_proxy="$host,127.0.0.1" \
+    node "$scratch/device.cjs" "$scratch" "$issuer" "$device_client" "$device_member" "$device_email"
+fi

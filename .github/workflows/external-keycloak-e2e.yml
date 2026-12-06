@@ -5,7 +5,9 @@ on:
     paths:
       - ".github/workflows/external-keycloak-e2e.yml"
       - "scripts/test-external-keycloak-kind.sh"
+      - "scripts/external-oidc-e2e/**"
       - "api/**"
+      - "cli/**"
       - "charts/kubespaces/**"
   workflow_dispatch:
 
@@ -20,6 +22,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.2
@@ -29,11 +38,18 @@ jobs:
           version: v0.33.0
           kubectl_version: v1.37.3
           node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-      - name: Verify the production-profile API with external Keycloak over HTTPS
+      - name: Prepare disposable runner for CLI device login
+        run: |
+          if ! command -v certutil >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libnss3-tools
+          fi
+          printf '127.0.0.1 keycloak.external-identity.svc.cluster.local\n' | sudo tee -a /etc/hosts >/dev/null
+      - name: Verify external Keycloak API authentication and CLI device login
         run: |
           config="$RUNNER_TEMP/external-oidc.kubeconfig"
           kind export kubeconfig --name external-oidc-e2e --kubeconfig "$config"
-          bash scripts/test-external-keycloak-kind.sh "$config"
+          bash scripts/test-external-keycloak-kind.sh "$config" --cli-device
       - name: Show test Pod status on failure
         if: failure()
         run: |
