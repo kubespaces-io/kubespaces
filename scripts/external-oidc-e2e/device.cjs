@@ -14,7 +14,7 @@ const origin = new URL(issuer).origin;
 async function main() {
   let phase = "starting the CLI login";
   const login = spawn(binary, ["login", "--server", api, "--issuer", issuer, "--client-id", client], {
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
   });
   const result = new Promise((resolve) => {
     login.once("error", () => resolve(-1));
@@ -22,7 +22,12 @@ async function main() {
   });
   let prompt = "";
   login.stdout.setEncoding("utf8").on("data", (chunk) => { prompt += chunk; });
+  let cliError = "";
+  login.stderr.setEncoding("utf8").on("data", (chunk) => {
+    cliError = (cliError + chunk).slice(-4096);
+  });
   let browser;
+  let page;
   try {
     let deviceUrl;
     for (let attempt = 0; attempt < 150; attempt++) {
@@ -41,7 +46,7 @@ async function main() {
     phase = "opening the local Keycloak verification page";
     const chrome = process.env.CHROME_BIN || "/usr/bin/google-chrome";
     browser = await chromium.launch({ executablePath: chrome, headless: true });
-    const page = await browser.newPage();
+    page = await browser.newPage();
     page.setDefaultTimeout(20_000);
     await page.route("**/*", (route) =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -62,11 +67,30 @@ async function main() {
     await form.locator("#username").fill(username);
     await form.locator("#password").fill(readFileSync(join(scratch, "member-password"), "utf8"));
     await form.locator('input[type="submit"],button[type="submit"]').first().click();
-    const approve = page.locator('[name="accept"]');
-    if (await approve.isVisible()) await approve.click();
-
-    phase = "waiting for device authorization to complete";
-    const deadline = AbortSignal.timeout(45_000);
+    // The click can return while the next form is still loading. Wait for
+    // Keycloak's actual success/consent/error state rather than a one-shot
+    // visibility test followed by an opaque CLI polling timeout.
+    phase = "waiting for Keycloak's confirmation or consent";
+    const success = page.getByText("Device Login Successful", { exact: true });
+    const approve = page.locator('form [name="accept"]');
+    const loginError = page.locator("#input-error, .alert-error").first();
+    const outcome = await Promise.any([
+      success.waitFor({ state: "visible" }).then(() => "approved"),
+      approve.waitFor({ state: "visible" }).then(() => "consent"),
+      loginError.waitFor({ state: "visible" }).then(() => "login-error"),
+    ]);
+    if (outcome === "login-error") {
+      phase = "Keycloak displayed a sign-in error";
+      throw new Error("unexpected login error");
+    }
+    if (outcome === "consent") {
+      phase = "approving and confirming the disposable device login";
+      await approve.click();
+      await success.waitFor({ state: "visible" });
+    }
+    console.log("Keycloak confirmed device verification in Chromium.");
+    phase = "waiting for the CLI to receive its token";
+    const deadline = AbortSignal.timeout(75_000);
     const code = await Promise.race([
       result,
       new Promise((resolve) => deadline.addEventListener("abort", () => resolve(-1), { once: true })),
@@ -83,7 +107,9 @@ async function main() {
     console.log("CLI device login succeeded against trusted external Keycloak; whoami returned the fixture member.");
   } catch {
     // Don't print browser/CLI errors containing the device URL or credentials.
-    console.error(`External CLI login did not pass while ${phase}.`);
+    const allowed = cliError.match(/\b(expired_token|access_denied|invalid_grant|invalid_client|unauthorized_client|invalid_scope)\b/)?.[1];
+    const cliStatus = login.exitCode === null ? "running" : `exit ${login.exitCode}`;
+    console.error(`External CLI login did not pass while ${phase} (CLI ${cliStatus}${allowed ? `, ${allowed}` : ""}).`);
     process.exitCode = 1;
   } finally {
     if (login.exitCode === null) login.kill();
