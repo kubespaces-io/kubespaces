@@ -1,7 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync, spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { chromium } = require("playwright-core");
@@ -97,12 +97,30 @@ async function main() {
     ]);
     assert.equal(code, 0, "CLI did not complete device login");
     phase = "verifying CLI identity through the KubeSpaces API";
-    const me = JSON.parse(execFileSync(binary, ["whoami", "--output", "json"], {
-      encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "ignore"],
-    }));
-    assert.ok(me.subject);
+    const identity = spawnSync(binary, ["whoami", "--output", "json"], {
+      encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "pipe"],
+    });
+    if (identity.status !== 0) {
+      // Only emit a known failure label, never the child output.
+      const rejection = new Map([
+        ["Error: invalid token", "token verification failed"],
+        ["Error: token not issued for this client", "client audience mismatch"],
+        ["Error: missing bearer token", "no bearer token"],
+        ["Error: missing authentication", "no API authentication"],
+      ]).get(identity.stderr?.trim());
+      const reason = rejection ?? (identity.error?.code === "ETIMEDOUT" ? "timeout" :
+        identity.stderr?.includes("connection refused") ? "connection refused" : "command failed");
+      phase += ` (${reason}; whoami exit ${identity.status ?? "unavailable"})`;
+      throw new Error("whoami failed");
+    }
+    phase = "decoding the API identity JSON";
+    const me = JSON.parse(identity.stdout);
+    phase = "checking the API returned a subject";
+    assert.ok(typeof me.subject === "string" && me.subject.length > 0);
+    phase = "checking the API returned the fixture email";
     assert.equal(me.email, email);
-    assert.ok(me.roles.includes("kubespaces-member"));
+    phase = "checking the API returned non-admin member roles";
+    assert.ok(Array.isArray(me.roles) && me.roles.includes("kubespaces-member"));
     assert.ok(!me.roles.includes("kubespaces-admin"));
     console.log("CLI device login succeeded against trusted external Keycloak; whoami returned the fixture member.");
   } catch {

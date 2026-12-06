@@ -245,8 +245,11 @@ if [[ "$mode" == --cli-device ]]; then
   # The API and CLI must use the same public client for normal user login.
   helm upgrade kubespaces charts/kubespaces -n kubespaces --reuse-values \
     --set-string "oidc.clientId=$device_client" --wait --timeout 6m
-  kubectl -n kubespaces port-forward --address 127.0.0.1 svc/kubespaces-api 18081:8080 > "$scratch/cli-api.log" 2>&1 &
+  kubectl -n kubespaces rollout status deployment/kubespaces-api --timeout=6m
+  kubectl -n kubespaces port-forward --address 127.0.0.1 deployment/kubespaces-api 18081:8080 > "$scratch/cli-api.log" 2>&1 &
   pids+=("$!")
+  curl --fail --silent --show-error --noproxy 127.0.0.1 --retry 12 --retry-connrefused --retry-delay 1 \
+    http://127.0.0.1:18081/healthz >/dev/null
   go -C cli build -trimpath -o "$scratch/kubespaces" ./cmd/kubespaces
   mkdir -p "$scratch/browser-home/.pki/nssdb" "$scratch/bin"
   # A real, isolated Chromium trust store; do not disable certificate checks.
