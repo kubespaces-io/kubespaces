@@ -43,7 +43,10 @@ cp "$scratch/ca.crt" "$scratch/image/"
 docker build -t kubespaces-api-oidc-base api
 docker build -t "$api_image" -f - "$scratch/image" <<'DOCKER'
 FROM kubespaces-api-oidc-base
-COPY --chmod=0644 ca.crt /etc/kubespaces/oidc-ca.crt
+# Add the lab root to the existing, readable Linux CA directory. Go
+# loads the public system bundle and appends this test-only trust anchor.
+COPY --chmod=0644 ca.crt /etc/ssl/certs/kubespaces-kind-oidc.pem
+ENV SSL_CERT_DIR=/etc/ssl/certs
 DOCKER
 kind load docker-image "$api_image" --name external-oidc-e2e
 
@@ -168,8 +171,7 @@ helm install kubespaces charts/kubespaces -n kubespaces \
   --set externalDatabase.host=postgres.external-identity.svc.cluster.local \
   --set externalDatabase.username=smoke --set externalDatabase.database=kubespaces \
   --set externalDatabase.existingSecret=external-db \
-  --set "api.image.tag=${api_image##*:}" --set api.image.pullPolicy=Never \
-  --set 'api.extraEnv[0].name=SSL_CERT_FILE,api.extraEnv[0].value=/etc/kubespaces/oidc-ca.crt'
+  --set "api.image.tag=${api_image##*:}" --set api.image.pullPolicy=Never
 if ! kubectl -n kubespaces rollout status deployment/kubespaces-api --timeout=6m; then
   # The Pod may have restarted while retrying discovery. Include current and
   # previous startup logs, but strip the fixture's generated secret format.
