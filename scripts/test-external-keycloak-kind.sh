@@ -82,7 +82,9 @@ if [[ "$mode" == --cli-device ]]; then
       .clients += [{
         clientId:$client, enabled:true, protocol:"openid-connect",
         publicClient:true, standardFlowEnabled:false,
-        directAccessGrantsEnabled:false, defaultClientScopes:["profile","email","roles"],
+        directAccessGrantsEnabled:false,
+        # Keep the built-in Subject mapper when overriding the default scopes.
+        defaultClientScopes:["basic","profile","email","roles"],
         attributes:{"oauth2.device.authorization.grant.enabled":"true"}
       }]
       | .users = [{

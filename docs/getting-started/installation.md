@@ -131,8 +131,11 @@ substitute a cluster-only Service URL for the issuer in the pods.
    against the configured issuer and accepts it only when its `aud` contains
    `oidc.clientId` or its `azp` equals that ID. A public client normally uses
    the latter; if using an audience mapper, scope it to this client. The API
-   reads roles only from the access token's `realm_access.roles` claim. Make
-   sure the client's scopes include a **User Realm Role** mapper with
+   requires a stable, nonempty `sub` claim in the access token. If you
+   override Keycloak's default client scopes, retain the built-in `basic`
+   scope (or its Subject mapper). The API reads roles only from the access
+   token's `realm_access.roles` claim. Make sure the client's scopes include
+   a **User Realm Role** mapper with
    **Token Claim Name** `realm_access.roles` and **Add to access token** on
    (Keycloak's default `roles` client scope provides it). Roles placed only in
    the ID token, in `resource_access`, or under another claim name are ignored.

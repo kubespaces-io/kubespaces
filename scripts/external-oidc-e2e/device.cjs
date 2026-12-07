@@ -13,6 +13,7 @@ const origin = new URL(issuer).origin;
 
 const apiErrors = new Map([
   ["invalid token", "token verification failed"],
+  ["token has no subject", "token subject missing"],
   ["token not issued for this client", "client audience mismatch"],
   ["missing bearer token", "no bearer token"],
   ["missing authentication", "no API authentication"],
