@@ -59,6 +59,12 @@ with a matching listener and, for HTTPS, a valid certificate. Set
 and the pods. The CLI's device authorization grant does not require a
 portal callback and remains available without the frontend.
 
+For custom ingress or Gateway routing, send `/portal-api/v1` and `/api/auth`
+to the frontend and `/api/v1` to the Go API. The browser uses its portal session
+on the frontend route; CLI and API integrations keep their direct bearer-token
+route. The supplied chart routes already send `/portal-api/v1` to the frontend
+through the `/` rule.
+
 An upgrade changes the bootstrap manifest, not an already imported realm.
 [Keycloak skips startup import for an existing realm](https://www.keycloak.org/server/importExport).
 In the Keycloak admin console, edit the client configured by

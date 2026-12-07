@@ -48,7 +48,7 @@ async function main() {
     await page.waitForURL(portalOrigin + "/dashboard");
 
     phase = "checking the authenticated API identity through the portal";
-    const response = await page.request.get(portalOrigin + "/api/v1/me", { maxRedirects: 0 });
+    const response = await page.request.get(portalOrigin + "/portal-api/v1/me", { maxRedirects: 0 });
     phase += " (HTTP " + response.status() + ")";
     assert.equal(response.status(), 200);
     const identity = await response.json();

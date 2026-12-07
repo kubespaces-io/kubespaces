@@ -22,7 +22,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/v1${path}`, {
+  const response = await fetch(`/portal-api/v1${path}`, {
     ...init,
     headers: { Accept: "application/json", ...init?.headers },
   });
@@ -72,7 +72,7 @@ export function deleteTenant(name: string): Promise<void> {
 /** Fetches the kubeconfig YAML and triggers a browser download. */
 export async function downloadKubeconfig(name: string): Promise<void> {
   const response = await fetch(
-    `/api/v1/tenants/${encodeURIComponent(name)}/kubeconfig`,
+    `/portal-api/v1/tenants/${encodeURIComponent(name)}/kubeconfig`,
   );
   if (!response.ok) {
     let message = `Kubeconfig download failed (${response.status})`;
