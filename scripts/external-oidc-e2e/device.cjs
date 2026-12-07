@@ -11,6 +11,46 @@ const binary = join(scratch, "kubespaces");
 const api = "http://127.0.0.1:18081";
 const origin = new URL(issuer).origin;
 
+const apiErrors = new Map([
+  ["invalid token", "token verification failed"],
+  ["token not issued for this client", "client audience mismatch"],
+  ["missing bearer token", "no bearer token"],
+  ["missing authentication", "no API authentication"],
+  ["internal server error", "API internal error"],
+]);
+
+// On failure only, independently ask the same local API about the ordinary
+// fixture credential already cached by the CLI. This never satisfies the test:
+// only a successful whoami with the expected identity can do that.
+async function diagnoseIdentity() {
+  let cached;
+  try {
+    cached = JSON.parse(readFileSync(join(scratch, "cli-config", "kubespaces", "credentials.json"), "utf8"));
+  } catch {
+    return "no readable CLI credential cache";
+  }
+  if (typeof cached.access_token !== "string" || !cached.access_token) return "no cached access token";
+  const expiry = Date.parse(cached.expiry);
+  const lifetime = !Number.isFinite(expiry) ? "unknown expiry" :
+    expiry - Date.now() <= 30_000 ? "near or past expiry" : "not near expiry";
+  try {
+    const response = await fetch(api + "/api/v1/me", {
+      headers: { Authorization: "Bearer " + cached.access_token },
+      redirect: "error", signal: AbortSignal.timeout(10_000),
+    });
+    let label;
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      label = apiErrors.get(problem?.error);
+    } else {
+      await response.body?.cancel();
+    }
+    return `cached credential ${lifetime}; local API returned HTTP ${response.status}${label ? ` (${label})` : ""}`;
+  } catch {
+    return `cached credential ${lifetime}; local API request could not complete`;
+  }
+}
+
 async function main() {
   let phase = "starting the CLI login";
   const login = spawn(binary, ["login", "--server", api, "--issuer", issuer, "--client-id", client], {
@@ -102,15 +142,18 @@ async function main() {
     });
     if (identity.status !== 0) {
       // Only emit a known failure label, never the child output.
-      const rejection = new Map([
-        ["Error: invalid token", "token verification failed"],
-        ["Error: token not issued for this client", "client audience mismatch"],
-        ["Error: missing bearer token", "no bearer token"],
-        ["Error: missing authentication", "no API authentication"],
-      ]).get(identity.stderr?.trim());
+      const stderr = identity.stderr?.trim() ?? "";
+      const message = stderr.startsWith("Error: ") ? stderr.slice(7) : "";
+      const rejection = apiErrors.get(message) ?? new Map([
+        ["session expired — run 'kubespaces login'", "session expired"],
+        ["not logged in — run 'kubespaces login'", "credential cache missing"],
+      ]).get(message);
       const reason = rejection ?? (identity.error?.code === "ETIMEDOUT" ? "timeout" :
-        identity.stderr?.includes("connection refused") ? "connection refused" : "command failed");
+        message.startsWith("calling API:") ? "API transport error" :
+        message.startsWith("decoding API response:") ? "API response decoding error" :
+        /^API returned HTTP [1-5][0-9]{2}$/.test(message) ? message : "command failed");
       phase += ` (${reason}; whoami exit ${identity.status ?? "unavailable"})`;
+      console.error("External CLI identity diagnostics: " + await diagnoseIdentity() + ".");
       throw new Error("whoami failed");
     }
     phase = "decoding the API identity JSON";
