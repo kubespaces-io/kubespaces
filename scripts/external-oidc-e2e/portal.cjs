@@ -1,0 +1,69 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { chromium } = require("playwright-core");
+
+const [, , scratch, portal, issuer, client, username, email, subject] = process.argv;
+const portalOrigin = new URL(portal).origin;
+const keycloakOrigin = new URL(issuer).origin;
+const authorizationEndpoint = issuer + "/protocol/openid-connect/auth";
+
+async function main() {
+  let phase = "launching Chromium";
+  let browser;
+  try {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROME_BIN || "/usr/bin/google-chrome",
+      headless: true,
+    });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(30_000);
+    await page.route("**/*", (route) => {
+      const origin = new URL(route.request().url()).origin;
+      return origin === portalOrigin || origin === keycloakOrigin ? route.continue() : route.abort();
+    });
+
+    phase = "starting the portal's PKCE sign-in";
+    await page.goto(portal);
+    const [authorize] = await Promise.all([
+      page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return request.isNavigationRequest() && url.origin + url.pathname === authorizationEndpoint;
+      }),
+      page.getByRole("button", { name: /Sign in with Keycloak/ }).click(),
+    ]);
+    const query = new URL(authorize.url()).searchParams;
+    assert.equal(query.get("client_id"), client);
+    assert.equal(query.get("redirect_uri"), portalOrigin + "/api/auth/callback/keycloak");
+    assert.equal(query.get("code_challenge_method"), "S256");
+    assert.ok(query.get("code_challenge") && query.get("state"));
+
+    phase = "signing in with external Keycloak";
+    await page.locator("#username").fill(username);
+    await page.locator("#password").fill(readFileSync(join(scratch, "member-password"), "utf8"));
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    phase = "returning to the portal dashboard";
+    await page.waitForURL(portalOrigin + "/dashboard");
+
+    phase = "checking the authenticated API identity through the portal";
+    const response = await page.request.get(portalOrigin + "/api/v1/me", { maxRedirects: 0 });
+    phase += " (HTTP " + response.status() + ")";
+    assert.equal(response.status(), 200);
+    const identity = await response.json();
+    assert.equal(identity.subject, subject);
+    assert.equal(identity.email, email);
+    assert.ok(Array.isArray(identity.roles) && identity.roles.includes("kubespaces-member"));
+    assert.ok(!identity.roles.includes("kubespaces-admin"));
+    console.log("Portal PKCE sign-in succeeded against trusted external Keycloak; the API returned the fixture member.");
+  } catch {
+    // Do not log callback URLs, parameters, cookies, credentials or identity payloads.
+    console.error("External portal sign-in did not pass while " + phase + ".");
+    process.exitCode = 1;
+  } finally {
+    await browser?.close();
+  }
+}
+
+main().catch(() => { process.exitCode = 1; });
