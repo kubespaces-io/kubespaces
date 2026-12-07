@@ -5,7 +5,10 @@ set -euo pipefail
 
 export KUBECONFIG=${1:?Provide an isolated kubeconfig for the disposable cluster}
 mode=${2:-}
+portal=${3:-}
 [[ -z $mode || $mode == --cli-device ]]
+[[ -z $portal || ( $mode == --cli-device && $portal == --portal ) ]]
+[[ $# -le 3 ]]
 [[ $(kubectl config current-context) == kind-external-oidc-e2e ]]
 for namespace in external-identity kubespaces; do
   existing=$(kubectl get namespace "$namespace" --ignore-not-found -o name)
@@ -27,6 +30,8 @@ host=keycloak.external-identity.svc.cluster.local
 issuer="https://$host:8443/realms/smoke"
 client=kubespaces-smoke
 device_client=kubespaces-device-smoke
+portal_client=kubespaces-portal-smoke
+portal_url=http://localhost:18082
 device_member=kind-device-member
 device_email=kind-device-member@example.invalid
 device_subject=d47ce100-0001-0001-0001-000000000001
@@ -96,6 +101,18 @@ if [[ "$mode" == --cli-device ]]; then
       }]
     ' "$scratch/smoke-realm.json" > "$scratch/realm-with-member.json"
   mv "$scratch/realm-with-member.json" "$scratch/smoke-realm.json"
+fi
+if [[ "$portal" == --portal ]]; then
+  jq --arg client "$portal_client" --arg url "$portal_url" '
+    .clients += [{
+      clientId:$client, enabled:true, protocol:"openid-connect",
+      publicClient:true, standardFlowEnabled:true, directAccessGrantsEnabled:false,
+      defaultClientScopes:["basic","profile","email","roles"],
+      redirectUris:[$url+"/api/auth/callback/keycloak"], webOrigins:[$url],
+      attributes:{"pkce.code.challenge.method":"S256"}
+    }]
+  ' "$scratch/smoke-realm.json" > "$scratch/realm-with-portal.json"
+  mv "$scratch/realm-with-portal.json" "$scratch/smoke-realm.json"
 fi
 kubectl -n external-identity create secret generic keycloak-realm --from-file="$scratch/smoke-realm.json"
 
@@ -268,4 +285,41 @@ if [[ "$mode" == --cli-device ]]; then
   HOME="$scratch/browser-home" XDG_CONFIG_HOME="$scratch/cli-config" XDG_DATA_HOME="$scratch/browser-home/.local/share" \
     PATH="$scratch/bin:$PATH" SSL_CERT_FILE="$scratch/ca.crt" NO_PROXY="$host,127.0.0.1" no_proxy="$host,127.0.0.1" \
     node "$scratch/device.cjs" "$scratch" "$issuer" "$device_client" "$device_member" "$device_email" "$device_subject"
+fi
+
+
+if [[ "$portal" == --portal ]]; then
+  frontend_image=ghcr.io/kubespaces-io/frontend:external-oidc-e2e
+  docker build -t kubespaces-frontend-oidc-base frontend
+  docker build -t "$frontend_image" -f - "$scratch/image" <<'DOCKER'
+FROM kubespaces-frontend-oidc-base
+COPY --chmod=0644 ca.crt /etc/ssl/certs/kubespaces-kind-oidc.pem
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/kubespaces-kind-oidc.pem
+DOCKER
+  kind load docker-image "$frontend_image" --name external-oidc-e2e
+  helm upgrade kubespaces charts/kubespaces -n kubespaces --reuse-values \
+    --set-string "oidc.clientId=$portal_client" --set frontend.enabled=true \
+    --set-string "frontend.publicUrl=$portal_url" \
+    --set "frontend.image.tag=${frontend_image##*:}" --set frontend.image.pullPolicy=Never \
+    --wait --timeout 6m
+  for component in api frontend; do
+    kubectl -n kubespaces rollout status "deployment/kubespaces-$component" --timeout=6m
+  done
+  kubectl -n kubespaces exec deployment/kubespaces-frontend -- node -e '
+    const issuer = process.env.AUTH_KEYCLOAK_ISSUER;
+    fetch(issuer + "/.well-known/openid-configuration", { signal: AbortSignal.timeout(10000) })
+      .then(async (r) => {
+        if (!r.ok || (await r.json()).issuer !== issuer) throw new Error("issuer mismatch");
+        console.log("The portal pod reached external Keycloak over verified HTTPS.");
+      })
+      .catch(() => { console.error("The portal pod could not verify OIDC discovery."); process.exitCode = 1; });
+  '
+  kubectl -n kubespaces port-forward --address localhost svc/kubespaces-frontend 18082:80 > "$scratch/portal.log" 2>&1 &
+  pids+=("$!")
+  curl --fail --silent --show-error --noproxy localhost --retry 12 --retry-connrefused --retry-delay 1 \
+    "$portal_url/" >/dev/null
+  cp scripts/external-oidc-e2e/portal.cjs "$scratch/portal.cjs"
+  HOME="$scratch/browser-home" XDG_DATA_HOME="$scratch/browser-home/.local/share" \
+    NO_PROXY="$host,localhost,127.0.0.1" no_proxy="$host,localhost,127.0.0.1" \
+    node "$scratch/portal.cjs" "$scratch" "$portal_url" "$issuer" "$portal_client" "$device_member" "$device_email" "$device_subject"
 fi

@@ -8,6 +8,7 @@ on:
       - "scripts/external-oidc-e2e/**"
       - "api/**"
       - "cli/**"
+      - "frontend/**"
       - "charts/kubespaces/**"
   workflow_dispatch:
 
@@ -38,18 +39,18 @@ jobs:
           version: v0.33.0
           kubectl_version: v1.37.3
           node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-      - name: Prepare disposable runner for CLI device login
+      - name: Prepare disposable runner for browser sign-in
         run: |
           if ! command -v certutil >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends libnss3-tools
           fi
           printf '127.0.0.1 keycloak.external-identity.svc.cluster.local\n' | sudo tee -a /etc/hosts >/dev/null
-      - name: Verify external Keycloak API authentication and CLI device login
+      - name: Verify external Keycloak API, CLI and portal sign-in
         run: |
           config="$RUNNER_TEMP/external-oidc.kubeconfig"
           kind export kubeconfig --name external-oidc-e2e --kubeconfig "$config"
-          bash scripts/test-external-keycloak-kind.sh "$config" --cli-device
+          bash scripts/test-external-keycloak-kind.sh "$config" --cli-device --portal
       - name: Show test Pod status on failure
         if: failure()
         run: |
