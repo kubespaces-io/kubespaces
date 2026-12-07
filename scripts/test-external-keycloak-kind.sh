@@ -29,6 +29,7 @@ client=kubespaces-smoke
 device_client=kubespaces-device-smoke
 device_member=kind-device-member
 device_email=kind-device-member@example.invalid
+device_subject=d47ce100-0001-0001-0001-000000000001
 api_image=ghcr.io/kubespaces-io/api:external-oidc-e2e
 openssl rand -hex 24 | tr -d '\n' > "$scratch/database-password"
 openssl rand -hex 24 | tr -d '\n' > "$scratch/client-secret"
@@ -78,6 +79,7 @@ jq -n --arg client "$client" --rawfile secret "$scratch/client-secret" '{
 }' > "$scratch/smoke-realm.json"
 if [[ "$mode" == --cli-device ]]; then
   jq --arg client "$device_client" --arg member "$device_member" --arg email "$device_email" \
+    --arg subject "$device_subject" \
     --rawfile password "$scratch/member-password" '
       .clients += [{
         clientId:$client, enabled:true, protocol:"openid-connect",
@@ -88,7 +90,7 @@ if [[ "$mode" == --cli-device ]]; then
         attributes:{"oauth2.device.authorization.grant.enabled":"true"}
       }]
       | .users = [{
-        username:$member, enabled:true, email:$email, emailVerified:true,
+        id:$subject, username:$member, enabled:true, email:$email, emailVerified:true,
         firstName:"Kind", lastName:"Member", realmRoles:["kubespaces-member"],
         credentials:[{type:"password",value:$password,temporary:false}]
       }]
@@ -265,5 +267,5 @@ if [[ "$mode" == --cli-device ]]; then
   npm install --prefix "$scratch" --ignore-scripts --no-audit --no-fund --save-exact playwright-core@1.65.2
   HOME="$scratch/browser-home" XDG_CONFIG_HOME="$scratch/cli-config" XDG_DATA_HOME="$scratch/browser-home/.local/share" \
     PATH="$scratch/bin:$PATH" SSL_CERT_FILE="$scratch/ca.crt" NO_PROXY="$host,127.0.0.1" no_proxy="$host,127.0.0.1" \
-    node "$scratch/device.cjs" "$scratch" "$issuer" "$device_client" "$device_member" "$device_email"
+    node "$scratch/device.cjs" "$scratch" "$issuer" "$device_client" "$device_member" "$device_email" "$device_subject"
 fi

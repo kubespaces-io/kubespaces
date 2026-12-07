@@ -6,7 +6,7 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { chromium } = require("playwright-core");
 
-const [, , scratch, issuer, client, username, email] = process.argv;
+const [, , scratch, issuer, client, username, email, subject] = process.argv;
 const binary = join(scratch, "kubespaces");
 const api = "http://127.0.0.1:18081";
 const origin = new URL(issuer).origin;
@@ -138,7 +138,7 @@ async function main() {
     ]);
     assert.equal(code, 0, "CLI did not complete device login");
     phase = "verifying CLI identity through the KubeSpaces API";
-    const identity = spawnSync(binary, ["whoami", "--output", "json"], {
+    const identity = spawnSync(binary, ["whoami", "--server", api, "--output", "json"], {
       encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "pipe"],
     });
     if (identity.status !== 0) {
@@ -159,8 +159,8 @@ async function main() {
     }
     phase = "decoding the API identity JSON";
     const me = JSON.parse(identity.stdout);
-    phase = "checking the API returned a subject";
-    assert.ok(typeof me.subject === "string" && me.subject.length > 0);
+    phase = "checking the API returned the fixture subject";
+    assert.equal(me.subject, subject);
     phase = "checking the API returned the fixture email";
     assert.equal(me.email, email);
     phase = "checking the API returned non-admin member roles";
