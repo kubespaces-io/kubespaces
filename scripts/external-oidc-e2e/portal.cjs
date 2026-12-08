@@ -47,6 +47,11 @@ async function main() {
     phase = "returning to the portal dashboard";
     await page.waitForURL(portalOrigin + "/dashboard");
 
+    phase = "checking the HTTPS session cookie";
+    const cookies = await page.context().cookies(portalOrigin);
+    assert.ok(cookies.some(({ name, httpOnly, secure }) =>
+      /^__Secure-authjs\.session-token(?:\.\d+)?$/.test(name) && httpOnly && secure));
+
     phase = "checking the authenticated API identity through the portal";
     const response = await page.request.get(portalOrigin + "/portal-api/v1/me", { maxRedirects: 0 });
     phase += " (HTTP " + response.status() + ")";

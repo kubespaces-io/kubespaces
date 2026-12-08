@@ -6,6 +6,7 @@ on:
       - ".github/workflows/external-keycloak-e2e.yml"
       - "scripts/test-external-keycloak-kind.sh"
       - "scripts/external-oidc-e2e/**"
+      - "scripts/fixtures/portal-gateway.yaml"
       - "api/**"
       - "cli/**"
       - "frontend/**"
@@ -46,6 +47,13 @@ jobs:
             sudo apt-get install -y --no-install-recommends libnss3-tools
           fi
           printf '127.0.0.1 keycloak.external-identity.svc.cluster.local\n' | sudo tee -a /etc/hosts >/dev/null
+          printf '127.0.0.1 portal.kubespaces.test\n' | sudo tee -a /etc/hosts >/dev/null
+      - name: Install private Envoy Gateway for the portal
+        run: |
+          helm install eg oci://docker.io/envoyproxy/gateway-helm@sha256:dcb82a14c04b426615a71d97222c7edf9f5ff58b800d241e71ac5784ae6dc7b7 \
+            -n envoy-gateway-system --create-namespace --wait --timeout 5m
+          kubectl wait crd/{gateways,httproutes}.gateway.networking.k8s.io \
+            --for=condition=Established --timeout=2m
       - name: Verify external Keycloak API, CLI and portal sign-in
         run: |
           config="$RUNNER_TEMP/external-oidc.kubeconfig"
