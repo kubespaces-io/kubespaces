@@ -223,10 +223,13 @@ These checks are a runbook, not evidence that a deployment has passed them.
 ### What CI verifies
 
 The [external Keycloak test](https://github.com/kubespaces-io/kubespaces/actions/workflows/external-keycloak-e2e.yml)
-installs the production chart profile on kind with bundled Keycloak disabled.
-It checks a service-account token, a CLI device login, and a member browser
-sign-in followed by an authenticated portal API request through Envoy Gateway
-with certificate verification. This test uses private endpoints and a test CA.
+installs the chart on kind with `deploymentMode=production` and both bundled
+Keycloak and the tenant operator disabled. It does not use
+`examples/values-production.yaml` or test that example's nginx Ingress. It
+checks a service-account token, a CLI device login, and a member browser sign-in
+followed by an authenticated portal API request through the chart's HTTPRoute
+on Envoy Gateway, with certificate verification. The test uses private
+endpoints and a test CA.
 Run the smoke test above for your own hostnames, certificates, and ingress.
 
 ## Enabling tenant exposure
