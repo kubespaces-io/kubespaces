@@ -31,7 +31,8 @@ issuer="https://$host:8443/realms/smoke"
 client=kubespaces-smoke
 device_client=kubespaces-device-smoke
 portal_client=kubespaces-portal-smoke
-portal_url=http://localhost:18082
+portal_host=portal.kubespaces.test
+portal_url="https://$portal_host:18443"
 device_member=kind-device-member
 device_email=kind-device-member@example.invalid
 device_subject=d47ce100-0001-0001-0001-000000000001
@@ -289,6 +290,17 @@ fi
 
 
 if [[ "$portal" == --portal ]]; then
+  getent ahostsv4 "$portal_host" | awk '$1 == "127.0.0.1" { ok=1 } END { exit !ok }'
+  openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$portal_host" \
+    -keyout "$scratch/portal.key" -out "$scratch/portal.csr" 2>/dev/null
+  printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n' \
+    "$portal_host" > "$scratch/portal.ext"
+  openssl x509 -req -in "$scratch/portal.csr" -CA "$scratch/ca.crt" -CAkey "$scratch/ca.key" \
+    -CAserial "$scratch/ca.srl" -days 2 -extfile "$scratch/portal.ext" -out "$scratch/portal.crt" 2>/dev/null
+  kubectl -n kubespaces create secret tls portal-smoke-tls --cert="$scratch/portal.crt" --key="$scratch/portal.key"
+  kubectl apply -f scripts/fixtures/portal-gateway.yaml
+  kubectl wait gatewayclass/envoy --for=condition=Accepted --timeout=2m
+
   frontend_image=ghcr.io/kubespaces-io/frontend:external-oidc-e2e
   docker build -t kubespaces-frontend-oidc-base frontend
   docker build -t "$frontend_image" -f - "$scratch/image" <<'DOCKER'
@@ -300,6 +312,9 @@ DOCKER
   helm upgrade kubespaces charts/kubespaces -n kubespaces --reuse-values \
     --set-string "oidc.clientId=$portal_client" --set frontend.enabled=true \
     --set-string "frontend.publicUrl=$portal_url" \
+    --set gatewayApi.enabled=true --set-string "gatewayApi.host=$portal_host" \
+    --set gatewayApi.gateway.name=portal-smoke --set gatewayApi.gateway.namespace=kubespaces \
+    --set gatewayApi.gateway.sectionName=https \
     --set "frontend.image.tag=${frontend_image##*:}" --set frontend.image.pullPolicy=Never \
     --wait --timeout 6m
   for component in api frontend; do
@@ -314,12 +329,34 @@ DOCKER
       })
       .catch(() => { console.error("The portal pod could not verify OIDC discovery."); process.exitCode = 1; });
   '
-  kubectl -n kubespaces port-forward --address localhost svc/kubespaces-frontend 18082:80 > "$scratch/portal.log" 2>&1 &
+  kubectl -n kubespaces wait gateway/portal-smoke --for=condition=Programmed --timeout=3m
+  route_ready=false
+  for attempt in {1..30}; do
+    if kubectl -n kubespaces get httproute kubespaces -o json | jq -e '
+      any(.status.parents[]?;
+        .parentRef.name == "portal-smoke" and .parentRef.sectionName == "https"
+        and any(.conditions[]?; .type == "Accepted" and .status == "True")
+        and any(.conditions[]?; .type == "ResolvedRefs" and .status == "True"))
+    ' >/dev/null; then
+      route_ready=true
+      break
+    fi
+    sleep 2
+  done
+  [[ "$route_ready" == true ]] || { echo "Portal HTTPRoute was not accepted and resolved." >&2; exit 1; }
+  selector="gateway.envoyproxy.io/owning-gateway-namespace=kubespaces,gateway.envoyproxy.io/owning-gateway-name=portal-smoke"
+  envoy=$(kubectl get services -A -l "$selector" -o json | jq -ce '
+    [.items[] | select(any(.spec.ports[]?; .port == 443))]
+    | if length == 1 then .[0] else error("Expected one Envoy HTTPS Service") end')
+  envoy_ns=$(jq -er .metadata.namespace <<<"$envoy")
+  envoy_name=$(jq -er .metadata.name <<<"$envoy")
+  kubectl -n "$envoy_ns" port-forward --address 127.0.0.1 "svc/$envoy_name" 18443:443 > "$scratch/portal.log" 2>&1 &
   pids+=("$!")
-  curl --fail --silent --show-error --noproxy localhost --retry 12 --retry-connrefused --retry-delay 1 \
-    "$portal_url/" >/dev/null
+  curl --fail --silent --show-error --noproxy "$portal_host" --cacert "$scratch/ca.crt" \
+    --max-time 8 --retry 20 --retry-all-errors --retry-delay 1 "$portal_url/" >/dev/null
+  echo "The Helm HTTPRoute served the portal through Envoy over verified HTTPS."
   cp scripts/external-oidc-e2e/portal.cjs "$scratch/portal.cjs"
   HOME="$scratch/browser-home" XDG_DATA_HOME="$scratch/browser-home/.local/share" \
-    NO_PROXY="$host,localhost,127.0.0.1" no_proxy="$host,localhost,127.0.0.1" \
+    NO_PROXY="$host,$portal_host,127.0.0.1" no_proxy="$host,$portal_host,127.0.0.1" \
     node "$scratch/portal.cjs" "$scratch" "$portal_url" "$issuer" "$portal_client" "$device_member" "$device_email" "$device_subject"
 fi

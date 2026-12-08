@@ -23,7 +23,7 @@ describe("frontend API client", () => {
 
     await expect(getTenant("hello/world?")).resolves.toEqual(tenant);
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/tenants/hello%2Fworld%3F",
+      "/portal-api/v1/tenants/hello%2Fworld%3F",
       { headers: { Accept: "application/json" } },
     );
   });
@@ -33,7 +33,7 @@ describe("frontend API client", () => {
     fetchMock.mockResolvedValue(Response.json(input, { status: 201 }));
 
     await expect(createTenant(input)).resolves.toEqual(input);
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/tenants", {
+    expect(fetchMock).toHaveBeenCalledWith("/portal-api/v1/tenants", {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify(input),
@@ -46,13 +46,13 @@ describe("frontend API client", () => {
   it.each([
     {
       method: "PUT",
-      path: "/api/v1/organizations/org-1",
+      path: "/portal-api/v1/organizations/org-1",
       data: organization,
       invoke: () => updateOrganization("org-1", organization),
     },
     {
       method: "PATCH",
-      path: "/api/v1/projects/project-1/quotas",
+      path: "/portal-api/v1/projects/project-1/quotas",
       data: quotas,
       invoke: () => updateProjectQuotas("project-1", quotas),
     },
@@ -72,7 +72,7 @@ describe("frontend API client", () => {
 
     await expect(deleteTenant("example")).resolves.toBeUndefined();
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/tenants/example",
+      "/portal-api/v1/tenants/example",
       expect.objectContaining({ method: "DELETE" }),
     );
   });

@@ -1,0 +1,45 @@
+# Private, disposable kind Gateway. Its HTTPS proxy is port-forwarded to loopback.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: kubespaces-e2e-portal
+  namespace: kubespaces
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        type: ClusterIP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: kubespaces-e2e-portal
+    namespace: kubespaces
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: portal-smoke
+  namespace: kubespaces
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: https
+      hostname: portal.kubespaces.test
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: portal-smoke-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
