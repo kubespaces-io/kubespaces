@@ -127,7 +127,10 @@ substitute a cluster-only Service URL for the issuer in the pods.
    `https://kubespaces.example.com`, replacing the example origin with the one
    users actually visit. Do not use wildcard callbacks or web origins. Make sure
    the portal hostname and certificate agree with `frontend.publicUrl`, and
-   that the proxy routes `/api/auth` to the frontend.
+   that the proxy routes `/api/auth` and `/portal-api/v1` to the frontend.
+   Keep direct `/api/v1` requests routed to the API service for CLI and
+   other bearer-token clients. The chart's Ingress and HTTPRoute already use
+   this split for builds that include [the portal routing fix](https://github.com/kubespaces-io/kubespaces/pull/153).
 3. Create the KubeSpaces realm roles. A new realm does not have them; the
    chart creates them only in the bundled realm. Under **Realm roles**, create
    `kubespaces-admin` and `kubespaces-member` with exactly these names. The
@@ -216,6 +219,18 @@ These checks are a runbook, not evidence that a deployment has passed them.
 5. Where tenant provisioning is enabled, create a disposable tenant as an
    authorized test user, confirm the operator marks it ready and kubeconfig
    access works, then delete it and verify cleanup.
+
+### What CI verifies
+
+The [external Keycloak test](https://github.com/kubespaces-io/kubespaces/actions/workflows/external-keycloak-e2e.yml)
+installs the chart on kind with `deploymentMode=production` and both bundled
+Keycloak and the tenant operator disabled. It does not use
+`examples/values-production.yaml` or test that example's nginx Ingress. It
+checks a service-account token, a CLI device login, and a member browser sign-in
+followed by an authenticated portal API request through the chart's HTTPRoute
+on Envoy Gateway, with certificate verification. The test uses private
+endpoints and a test CA.
+Run the smoke test above for your own hostnames, certificates, and ingress.
 
 ## Enabling tenant exposure
 
