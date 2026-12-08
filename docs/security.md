@@ -7,8 +7,8 @@ For reporting vulnerabilities see [SECURITY.md](https://github.com/kubespaces-io
 
 - **Tenants are untrusted.** A tenant gets a full virtual cluster; everything
   it can do against the host must flow through vCluster's syncer plus the
-  namespace boundary: ResourceQuota and LimitRange, plus
-  [opt-in ingress isolation and Pod Security](guides/tenant-isolation.md).
+  namespace boundary. Configured quotas cap tenant namespace resources;
+  [ingress isolation and Pod Security](guides/tenant-isolation.md) are opt-in.
   Default-deny egress and restricted enforcement remain on the roadmap.
   Tenant isolation escapes are our highest-severity bug class.
 - **The API is untrusted until proven otherwise.** Every request is
@@ -30,7 +30,17 @@ For reporting vulnerabilities see [SECURITY.md](https://github.com/kubespaces-io
 | Supply chain | vCluster chart pinned + mirrored to our registry (D16); deps resolved via go.sum / package-lock |
 | Repo hygiene | gitleaks-clean history; secret scanning + push protection; Dependabot; CodeQL on api/operator/cli/frontend |
 | Releases | Built only by CI from tags; SBOMs (syft) + keyless signatures (cosign) on artifacts and images; checksums on every release |
-| Tenant limits | ResourceQuota + LimitRange stamped per tenant by the operator |
+| Tenant limits | Operator-managed ResourceQuota and LimitRange apply only when tenant resource values are set. No quotas by default. |
+
+### Configure quotas for self-service tenants
+
+Set `api.tenantResourceDefaults.cpu`, `.memory`, and `.storage` in Helm to fill
+omitted resource values on newly API-created tenants. Enable
+`api.tenantResourceDefaults.enforceMaximums` to require all three defaults and
+reject requests above them. Size the values for both the vCluster control
+plane and tenant workloads. These settings neither backfill existing tenants
+nor cap an account's combined usage across tenants. Administrators creating
+`Tenant` resources directly must set `spec.resources` themselves.
 
 ## Verifying releases
 
