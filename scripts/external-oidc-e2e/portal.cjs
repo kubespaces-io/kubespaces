@@ -53,10 +53,17 @@ async function main() {
       /^__Secure-authjs\.session-token(?:\.\d+)?$/.test(name) && httpOnly && secure));
 
     phase = "checking the authenticated API identity through the portal";
-    const response = await page.request.get(portalOrigin + "/portal-api/v1/me", { maxRedirects: 0 });
-    phase += " (HTTP " + response.status() + ")";
-    assert.equal(response.status(), 200);
-    const identity = await response.json();
+    // Use the signed-in page's network and CA trust, not Playwright's
+    // separate HTTP client. This is the same path the real frontend uses.
+    const { status, identity } = await page.evaluate(async () => {
+      const response = await fetch("/portal-api/v1/me", {
+        credentials: "same-origin", redirect: "error", cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      });
+      return { status: response.status, identity: response.ok ? await response.json() : null };
+    });
+    phase += " (HTTP " + status + ")";
+    assert.equal(status, 200);
     assert.equal(identity.subject, subject);
     assert.equal(identity.email, email);
     assert.ok(Array.isArray(identity.roles) && identity.roles.includes("kubespaces-member"));
