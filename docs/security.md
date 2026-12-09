@@ -7,7 +7,9 @@ For reporting vulnerabilities see [SECURITY.md](https://github.com/kubespaces-io
 
 - **Tenants are untrusted.** A tenant gets a full virtual cluster; everything
   it can do against the host must flow through vCluster's syncer plus the
-  namespace boundary. Configured quotas cap tenant namespace resources;
+  namespace boundary. Where configured, quotas cap CPU and memory requests
+  and limits, and persistent volume claim storage requests, in that namespace.
+  They do not cap ephemeral storage or Kubernetes object counts.
   [ingress isolation and Pod Security](guides/tenant-isolation.md) are opt-in.
   Default-deny egress and restricted enforcement remain on the roadmap.
   Tenant isolation escapes are our highest-severity bug class.
@@ -30,7 +32,7 @@ For reporting vulnerabilities see [SECURITY.md](https://github.com/kubespaces-io
 | Supply chain | vCluster chart pinned + mirrored to our registry (D16); deps resolved via go.sum / package-lock |
 | Repo hygiene | gitleaks-clean history; secret scanning + push protection; Dependabot; CodeQL on api/operator/cli/frontend |
 | Releases | Built only by CI from tags; SBOMs (syft) + keyless signatures (cosign) on artifacts and images; checksums on every release |
-| Tenant limits | Operator-managed ResourceQuota and LimitRange apply only when tenant resource values are set. No quotas by default. |
+| Tenant limits | The operator creates a ResourceQuota when tenant resource values are set, plus a LimitRange only when CPU or memory is set. No quotas by default. |
 
 ### Configure quotas for self-service tenants
 
