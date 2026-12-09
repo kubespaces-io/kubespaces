@@ -11,7 +11,7 @@ For reporting vulnerabilities see [SECURITY.md](https://github.com/kubespaces-io
   that tenant: CPU requests and limits, memory requests and limits, or
   persistent volume claim storage requests. They do not cap ephemeral storage
   or Kubernetes object counts.
-  [ingress isolation and Pod Security](guides/tenant-isolation.md) are opt-in.
+  [Ingress isolation and Pod Security](guides/tenant-isolation.md) are opt-in.
   Default-deny egress and restricted enforcement remain on the roadmap.
   Tenant isolation escapes are our highest-severity bug class.
 - **The API is untrusted until proven otherwise.** Every request is
