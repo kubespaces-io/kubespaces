@@ -7,9 +7,10 @@ For reporting vulnerabilities see [SECURITY.md](https://github.com/kubespaces-io
 
 - **Tenants are untrusted.** A tenant gets a full virtual cluster; everything
   it can do against the host must flow through vCluster's syncer plus the
-  namespace boundary. Where configured, quotas cap CPU and memory requests
-  and limits, and persistent volume claim storage requests, in that namespace.
-  They do not cap ephemeral storage or Kubernetes object counts.
+  namespace boundary. Quotas apply only to the resource values configured for
+  that tenant: CPU requests and limits, memory requests and limits, or
+  persistent volume claim storage requests. They do not cap ephemeral storage
+  or Kubernetes object counts.
   [ingress isolation and Pod Security](guides/tenant-isolation.md) are opt-in.
   Default-deny egress and restricted enforcement remain on the roadmap.
   Tenant isolation escapes are our highest-severity bug class.
