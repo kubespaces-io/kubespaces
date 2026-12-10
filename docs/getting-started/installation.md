@@ -158,8 +158,20 @@ substitute a cluster-only Service URL for the issuer in the pods.
    when the account is a platform admin.
 
 Start with `examples/values-production.yaml` and substitute your database,
-Secret, and entry point settings. Add the following settings or confirm that
-the profile already supplies the matching values:
+Secret, and entry point settings. The example's `ingress.className: nginx`
+selects an existing IngressClass by name; it does not install a controller.
+Replace that value with the class your maintained Ingress controller serves.
+Do not install the community `ingress-nginx` controller for a new deployment:
+[Kubernetes retired that project](https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/).
+
+If you use Gateway API for the portal instead, set `ingress.enabled: false`
+and `gatewayApi.enabled: true`. Set `gatewayApi.host` to your portal hostname
+and `gatewayApi.gateway` to your existing HTTPS Gateway listener. Configure
+TLS on that listener, not in the chart's `ingress.tls` settings. Use the same
+portal origin for `frontend.publicUrl` and the Keycloak redirect URI above.
+
+Add the following settings or confirm that the profile already supplies the
+matching values:
 
 ```yaml
 deploymentMode: production
