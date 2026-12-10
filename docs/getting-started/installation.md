@@ -167,8 +167,10 @@ Do not install the community `ingress-nginx` controller for a new deployment:
 If you use Gateway API for the portal instead, set `ingress.enabled: false`
 and `gatewayApi.enabled: true`. Set `gatewayApi.host` to your portal hostname
 and set `gatewayApi.gateway.name` and `gatewayApi.gateway.namespace` to the
-existing Gateway. Set `gatewayApi.gateway.sectionName` to the HTTPS listener
-name if you want to target that listener explicitly. Configure TLS on the
+existing Gateway. For production, always set `gatewayApi.gateway.sectionName`
+to the name of its HTTPS listener. Leaving it empty lets the route attach to
+any compatible listener that admits it, including a plain HTTP listener. The
+chart does not create an HTTP-to-HTTPS redirect. Configure TLS on the HTTPS
 listener, not in the chart's `ingress.tls` settings. The listener must allow
 HTTPRoutes from the Helm release namespace. If the Gateway is in another
 namespace, the default `allowedRoutes.namespaces.from: Same` will not attach
