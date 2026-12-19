@@ -24,6 +24,10 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly}
+    groups:
+      codeql:
+        # init and analyze must be on the same codeql-action version
+        patterns: [github/codeql-action*]
   - package-ecosystem: docker
     directories: ["/api", "/operator", "/frontend"]
     schedule: {interval: weekly}
